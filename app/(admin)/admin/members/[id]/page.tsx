@@ -1,3 +1,4 @@
+import { MembershipClassException } from "@/components/admin/MembershipClassException";
 import { stripeMonthlyRate } from "@/lib/stripeRate";
 import { MembershipPriceEditor } from "@/components/admin/MembershipPriceEditor";
 import Link from "next/link";
@@ -30,7 +31,7 @@ export default async function MemberDetailPage({
 }: {
   params: { id: string };
 }) {
-  const [member, plans, lastBooking, eventRegs] = await Promise.all([
+  const [member, plans, lastBooking, eventRegs, classTypes] = await Promise.all([
     prisma.user.findUnique({
       where: { id: params.id },
       include: {
@@ -59,6 +60,12 @@ export default async function MemberDetailPage({
       where: { userId: params.id },
       include: { event: { select: { id: true, name: true, startsAt: true } } },
       orderBy: { createdAt: "desc" },
+    }),
+    // For "Allow for other classes…" exceptions.
+    prisma.classType.findMany({
+      where: { active: true, free: false },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
     }),
   ]);
 
@@ -260,6 +267,13 @@ export default async function MemberDetailPage({
                       />
                       <RemoveMembershipButton membershipId={m.id} />
                     </div>
+                  )}
+                  {m.status === "ACTIVE" && m.plan.category !== "SAUNA" && (
+                    <MembershipClassException
+                      membershipId={m.id}
+                      classTypes={classTypes}
+                      selected={(m.extraClassTypeIds ?? "").split(",").filter(Boolean)}
+                    />
                   )}
                 </div>
               );

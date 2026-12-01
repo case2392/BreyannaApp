@@ -55,6 +55,9 @@ export default async function MembershipsPage({
   ]);
 
   const hasSubscription = mine.some((m) => m.autoRenew);
+  const classTypeNames = mine.some((m) => m.extraClassTypeIds)
+    ? await prisma.classType.findMany({ select: { id: true, name: true } })
+    : [];
   // Sale comparisons use the studio's clock (sale dates are studio dates).
   const now = studioNow();
   const saleOn = soonestSaleEnd(plans, now);
@@ -114,6 +117,15 @@ export default async function MembershipsPage({
                   <div>
                     <div className="font-semibold">{m.plan.name}</div>
                     <div className="text-xs text-ink-500">{kindLabel[m.plan.kind]}</div>
+                    {m.extraClassTypeIds && (
+                      <div className="text-xs font-medium text-brand-700">
+                        Also good for:{" "}
+                        {classTypeNames
+                          .filter((c) => m.extraClassTypeIds!.split(",").includes(c.id))
+                          .map((c) => c.name)
+                          .join(", ")}
+                      </div>
+                    )}
                     {m.plan.kind === "UNLIMITED" && m.customPriceCents != null && (
                       <div className="text-xs font-medium text-brand-700">
                         Your price: {money(m.customPriceCents)}/month

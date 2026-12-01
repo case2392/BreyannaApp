@@ -66,6 +66,7 @@ export function parsePlanIds(raw: string | null | undefined): string[] | null {
 // Who may book a class, resolved once per booking.
 export type ClassAccess = {
   name: string;
+  classTypeId?: string;
   // Explicit list chosen by staff on the class type. When set, it is the ONLY
   // rule: a membership qualifies iff its plan is in this list.
   allowedPlanIds: string[] | null;
@@ -79,11 +80,18 @@ function membershipCoversClass(
     planId: string;
     plan: { restrictedClass: string | null; kind: string; category?: string };
     grandfathered: boolean;
+    extraClassTypeIds?: string | null;
   },
   access: ClassAccess
 ): boolean {
   // Sauna plans only ever book the sauna.
   if (membership.plan.category === "SAUNA") return false;
+  // Staff allowed this specific membership for this class (an exception).
+  if (
+    access.classTypeId &&
+    (parsePlanIds(membership.extraClassTypeIds) ?? []).includes(access.classTypeId)
+  )
+    return true;
   // 1) Staff picked exactly which plans can book this class — that's final.
   if (access.allowedPlanIds) {
     return access.allowedPlanIds.includes(membership.planId);
@@ -121,6 +129,7 @@ export async function classIsGated(classType: {
 
 // Resolve who may book a class type.
 export async function classAccess(classType: {
+  id?: string;
   name: string;
   requiresMatchingPlan: boolean;
   allowedPlanIds: string | null;
@@ -128,6 +137,7 @@ export async function classAccess(classType: {
   const allowedPlanIds = parsePlanIds(classType.allowedPlanIds);
   return {
     name: classType.name,
+    classTypeId: classType.id,
     allowedPlanIds,
     gated: allowedPlanIds ? false : await classIsGated(classType),
   };
@@ -136,7 +146,9 @@ export async function classAccess(classType: {
 async function findUsableMembership(
   userId: string,
   creditCost: number,
-  access: ClassAccess
+  access: ClassAccess,
+  // Staff override: any class membership or pack works, whatever the class.
+  override = false
 ): Promise<MembershipWithPlan | null> {
   const now = new Date();
   const memberships = await prisma.membership.findMany({
@@ -145,7 +157,9 @@ async function findUsableMembership(
     orderBy: { expiresAt: "asc" },
   });
 
-  const usable = memberships.filter((m) => membershipCoversClass(m, access));
+  const usable = override
+    ? memberships.filter((m) => m.plan.category !== "SAUNA")
+    : memberships.filter((m) => membershipCoversClass(m, access));
 
   const unlimited = usable.find((m) => m.plan.kind === "UNLIMITED");
   if (unlimited) return unlimited;
@@ -209,7 +223,7 @@ export async function findBonusMembership(
 export async function bookClass(
   userId: string,
   sessionId: string,
-  opts?: { staff?: boolean; comp?: boolean; allowPrivate?: boolean }
+  opts?: { staff?: boolean; comp?: boolean; allowPrivate?: boolean; override?: boolean }
 ): Promise<BookResult> {
   const session = await prisma.classSession.findUnique({
     where: { id: sessionId },
@@ -239,7 +253,12 @@ export async function bookClass(
   let bonus: MembershipWithPlan | null = null;
   if (!isFree && !opts?.comp) {
     const access = await classAccess(session.classType);
-    membership = await findUsableMembership(userId, creditCost, access);
+    membership = await findUsableMembership(
+      userId,
+      creditCost,
+      access,
+      Boolean(opts?.staff && opts?.override)
+    );
     // Not covered? Their plan may include a monthly bonus class for this one.
     let bonusUsedUp: MembershipWithPlan | null = null;
     if (!membership) {
@@ -256,6 +275,13 @@ export async function bookClass(
       return {
         ok: false,
         error: `You've used your ${n === 1 ? "" : `${n} `}bonus class${n === 1 ? "" : "es"} for ${month} with your ${bonusUsedUp.plan.name}. Buy a single class to book this one.`,
+      };
+    }
+    if (!membership && !bonus && opts?.staff && opts?.override) {
+      return {
+        ok: false,
+        error:
+          "They don't have a class membership or pack with credits left — add them as a gift instead.",
       };
     }
     if (!membership && !bonus) {

@@ -199,6 +199,10 @@ model Membership {
   // This member's own monthly price (set by staff), when it differs from the
   // plan's price. For Stripe subscriptions it's also what Stripe charges.
   customPriceCents Int?
+  // Staff exception: extra class types this specific membership may book
+  // (comma-separated class type ids), e.g. honoring a Dwell Pass bought by
+  // mistake for Mommy & Me classes.
+  extraClassTypeIds String?
   // "PURCHASE" | "COMP" | "GIFT". Comps & gifts never expire — the studio
   // manages them manually (removes them when needed).
   source          String   @default("PURCHASE")

@@ -822,13 +822,20 @@ export async function deleteEvent(eventId: string) {
 // Book a member into a class from the CRM. Uses their credits like a normal
 // booking (skips the 2-hour cutoff since staff are managing it). Pass comp=true
 // to add them without requiring or using credits.
+// mode: "NORMAL" (their plan, normal rules) | "GIFT" (no credit used) |
+// "OVERRIDE" (use their membership/pack even if it doesn't cover this class).
 export async function staffAddToClass(
   sessionId: string,
   userId: string,
-  comp: boolean
+  mode: boolean | "NORMAL" | "GIFT" | "OVERRIDE"
 ) {
   await requireStaff();
-  const result = await bookClass(userId, sessionId, { staff: true, comp });
+  const m = mode === true ? "GIFT" : mode === false ? "NORMAL" : mode;
+  const result = await bookClass(userId, sessionId, {
+    staff: true,
+    comp: m === "GIFT",
+    override: m === "OVERRIDE",
+  });
 
   if (result.ok) {
     const [user, session] = await Promise.all([
@@ -1129,3 +1136,22 @@ export async function setMembershipPrice(input: {
 
 const shortDateStr = (d: Date) =>
   d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+// Let one member's membership also book specific classes it normally can't
+// (e.g. a Dwell Pass bought by mistake → also good for Mommy & Me).
+export async function setMembershipExtraClasses(membershipId: string, classTypeIds: string[]) {
+  await requireStaff();
+  const m = await prisma.membership.findUnique({
+    where: { id: membershipId },
+    select: { userId: true },
+  });
+  if (!m) return { ok: false as const, error: "Membership not found." };
+  const ids = Array.from(new Set(classTypeIds.map((s) => s.trim()).filter(Boolean)));
+  await prisma.membership.update({
+    where: { id: membershipId },
+    data: { extraClassTypeIds: ids.length ? ids.join(",") : null },
+  });
+  revalidatePath(`/admin/members/${m.userId}`);
+  revalidatePath("/memberships");
+  return { ok: true as const };
+}

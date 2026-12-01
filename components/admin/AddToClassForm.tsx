@@ -14,7 +14,7 @@ export function AddToClassForm({
   members: M[];
 }) {
   const [search, setSearch] = useState("");
-  const [comp, setComp] = useState(false);
+  const [mode, setMode] = useState<"NORMAL" | "GIFT" | "OVERRIDE">("NORMAL");
   const [pending, start] = useTransition();
   const [addingId, setAddingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -30,7 +30,7 @@ export function AddToClassForm({
     setMsg(null);
     setAddingId(m.id);
     start(async () => {
-      const res = await staffAddToClass(sessionId, m.id, comp);
+      const res = await staffAddToClass(sessionId, m.id, mode);
       setAddingId(null);
       if (!res.ok) {
         setMsg({ ok: false, text: `${m.name}: ${res.error}` });
@@ -40,7 +40,13 @@ export function AddToClassForm({
         ok: true,
         text: `${m.name} ${
           res.status === "WAITLISTED" ? "added to the waitlist" : "added"
-        }${comp ? " (comp — no credit used)" : ""}.`,
+        }${
+          mode === "GIFT"
+            ? " as a gift — no credit used"
+            : mode === "OVERRIDE"
+            ? " using their membership"
+            : ""
+        }.`,
       });
       setSearch("");
       router.refresh();
@@ -50,17 +56,45 @@ export function AddToClassForm({
   return (
     <div className="card p-5">
       <h2 className="mb-1 font-semibold">Add a member</h2>
-      <p className="mb-3 text-sm text-ink-500">
-        Books them into this class, using their credits like a normal booking.
-      </p>
-      <label className="mb-3 flex items-center gap-2 text-sm text-ink-700">
-        <input
-          type="checkbox"
-          checked={comp}
-          onChange={(e) => setComp(e.target.checked)}
-        />
-        Add without using credits (comp)
-      </label>
+      <fieldset className="mb-3">
+        <legend className="mb-1.5 text-sm text-ink-600">How should this be covered?</legend>
+        <div className="space-y-1.5">
+          {[
+            {
+              v: "NORMAL" as const,
+              label: "Their plan, as usual",
+              hint: "Uses their membership or a credit, following the normal class rules.",
+            },
+            {
+              v: "GIFT" as const,
+              label: "Gift — no charge",
+              hint: "Books them without using a membership or credit.",
+            },
+            {
+              v: "OVERRIDE" as const,
+              label: "Use their membership anyway",
+              hint: "Even if their plan isn't normally for this class (e.g. a Dwell Pass for Mommy & Me). Uses a credit from a pack.",
+            },
+          ].map((o) => (
+            <label
+              key={o.v}
+              className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-sm has-[:checked]:bg-brand-50"
+            >
+              <input
+                type="radio"
+                name={`add-mode-${sessionId}`}
+                checked={mode === o.v}
+                onChange={() => setMode(o.v)}
+                className="mt-1"
+              />
+              <span>
+                <span className="font-medium text-ink-800">{o.label}</span>
+                <span className="block text-xs text-ink-500">{o.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <input
         className="input"
         placeholder="Search members by name…"
