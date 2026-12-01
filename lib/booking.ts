@@ -80,18 +80,11 @@ function membershipCoversClass(
     planId: string;
     plan: { restrictedClass: string | null; kind: string; category?: string };
     grandfathered: boolean;
-    extraClassTypeIds?: string | null;
   },
   access: ClassAccess
 ): boolean {
   // Sauna plans only ever book the sauna.
   if (membership.plan.category === "SAUNA") return false;
-  // Staff allowed this specific membership for this class (an exception).
-  if (
-    access.classTypeId &&
-    (parsePlanIds(membership.extraClassTypeIds) ?? []).includes(access.classTypeId)
-  )
-    return true;
   // 1) Staff picked exactly which plans can book this class — that's final.
   if (access.allowedPlanIds) {
     return access.allowedPlanIds.includes(membership.planId);
@@ -223,7 +216,14 @@ export async function findBonusMembership(
 export async function bookClass(
   userId: string,
   sessionId: string,
-  opts?: { staff?: boolean; comp?: boolean; allowPrivate?: boolean; override?: boolean }
+  opts?: {
+    staff?: boolean;
+    comp?: boolean;
+    allowPrivate?: boolean;
+    override?: boolean;
+    // Staff exception note (why a gift/override was given).
+    note?: string;
+  }
 ): Promise<BookResult> {
   const session = await prisma.classSession.findUnique({
     where: { id: sessionId },
@@ -325,6 +325,8 @@ export async function bookClass(
     membership.plan.kind !== "UNLIMITED";
   const membershipId = chargeCredit && membership ? membership.id : null;
   const bonusMembershipId = bonus?.id ?? null;
+  const staffMode = opts?.staff ? (opts.comp ? "GIFT" : opts.override ? "OVERRIDE" : null) : null;
+  const staffNote = staffMode ? opts?.note?.trim().slice(0, 300) || null : null;
 
   try {
   await prisma.$transaction(async (tx) => {
@@ -338,6 +340,8 @@ export async function bookClass(
           status,
           membershipId,
           bonusMembershipId,
+          staffMode,
+          staffNote,
           createdAt: new Date(),
         },
       });
@@ -349,6 +353,8 @@ export async function bookClass(
           status,
           membershipId,
           bonusMembershipId,
+          staffMode,
+          staffNote,
         },
       });
     }

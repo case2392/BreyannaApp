@@ -167,6 +167,12 @@ export default async function RosterPage({
                     {b.user.firstName} {b.user.lastName}
                   </div>
                   <div className="text-xs text-ink-500">{b.user.email}</div>
+                  {b.staffMode && (
+                    <div className="text-xs font-medium text-brand-700">
+                      {b.staffMode === "GIFT" ? "🎁 Gift" : "Exception — used their membership"}
+                      {b.staffNote ? `: ${b.staffNote}` : ""}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-3">
                   <AttendanceControls bookingId={b.id} status={b.status} />

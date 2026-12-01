@@ -199,10 +199,6 @@ model Membership {
   // This member's own monthly price (set by staff), when it differs from the
   // plan's price. For Stripe subscriptions it's also what Stripe charges.
   customPriceCents Int?
-  // Staff exception: extra class types this specific membership may book
-  // (comma-separated class type ids), e.g. honoring a Dwell Pass bought by
-  // mistake for Mommy & Me classes.
-  extraClassTypeIds String?
   // "PURCHASE" | "COMP" | "GIFT". Comps & gifts never expire — the studio
   // manages them manually (removes them when needed).
   source          String   @default("PURCHASE")
@@ -272,6 +268,11 @@ model Booking {
   // Set when this booking used a plan's monthly bonus class (the membership
   // id). Cancelling frees it up again.
   bonusMembershipId String?
+  // Staff exceptions: how a manually added booking was covered — "GIFT" (no
+  // charge) or "OVERRIDE" (their membership used outside the normal rules) —
+  // and why.
+  staffMode    String?
+  staffNote    String?
   // Why staff removed this member from the roster (optional note).
   cancelReason String?
   // Position used to order the waitlist

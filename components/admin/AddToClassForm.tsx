@@ -15,6 +15,7 @@ export function AddToClassForm({
 }) {
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<"NORMAL" | "GIFT" | "OVERRIDE">("NORMAL");
+  const [note, setNote] = useState("");
   const [pending, start] = useTransition();
   const [addingId, setAddingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -28,9 +29,13 @@ export function AddToClassForm({
 
   function add(m: M) {
     setMsg(null);
+    if (mode !== "NORMAL" && !note.trim()) {
+      setMsg({ ok: false, text: "Please add a short reason first (only staff see it)." });
+      return;
+    }
     setAddingId(m.id);
     start(async () => {
-      const res = await staffAddToClass(sessionId, m.id, mode);
+      const res = await staffAddToClass(sessionId, m.id, mode, note);
       setAddingId(null);
       if (!res.ok) {
         setMsg({ ok: false, text: `${m.name}: ${res.error}` });
@@ -49,6 +54,7 @@ export function AddToClassForm({
         }.`,
       });
       setSearch("");
+      setNote("");
       router.refresh();
     });
   }
@@ -94,6 +100,25 @@ export function AddToClassForm({
             </label>
           ))}
         </div>
+        {mode !== "NORMAL" && (
+          <div className="mt-2">
+            <label className="label" htmlFor={`add-note-${sessionId}`}>
+              Reason (required — only staff see this)
+            </label>
+            <input
+              id={`add-note-${sessionId}`}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={300}
+              className="input"
+              placeholder={
+                mode === "GIFT"
+                  ? "e.g. Welcome gift / thank-you for volunteering"
+                  : "e.g. Bought a Dwell Pass by mistake — honoring it for Mommy & Me"
+              }
+            />
+          </div>
+        )}
       </fieldset>
       <input
         className="input"
