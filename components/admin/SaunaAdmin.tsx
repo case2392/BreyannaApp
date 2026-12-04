@@ -110,12 +110,21 @@ export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
           hint="To wipe down, restock towels and reheat."
         />
         <Num
+          name="capacity"
+          label="Sauna holds"
+          defaultValue={settings.capacity}
+          min={1}
+          max={8}
+          suffix="people"
+          hint="Open sessions fill up to this. A private booking takes the whole sauna."
+        />
+        <Num
           name="maxPeople"
           label="People per booking"
           defaultValue={settings.maxPeople}
           min={1}
-          max={4}
-          hint="1 = just the member. Each guest uses a session."
+          max={8}
+          hint="The member + guests. 1 = just the member. Each guest uses a session."
         />
         <Num name="bookAheadDays" label="Book up to" defaultValue={settings.bookAheadDays} min={1} max={60} suffix="days ahead" />
         <Num name="minNoticeMinutes" label="Book at least" defaultValue={settings.minNoticeMinutes} min={0} max={1440} suffix="min ahead" />
@@ -209,7 +218,7 @@ export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
 export type AdminSlotDay = {
   day: string;
   label: string;
-  slots: { start: string; label: string; open: boolean }[];
+  slots: { start: string; label: string; open: boolean; note?: string }[];
 };
 
 export function SaunaStaffBookForm({
@@ -305,7 +314,7 @@ export function SaunaStaffBookForm({
             {current?.slots.map((s) => (
               <option key={s.start} value={s.start} disabled={!s.open}>
                 {s.label}
-                {s.open ? "" : " (taken)"}
+                {s.open ? (s.note ? ` (${s.note})` : "") : " (taken)"}
               </option>
             ))}
           </select>
@@ -333,6 +342,19 @@ export function SaunaStaffBookForm({
           </div>
         </div>
       )}
+      <div>
+        <label className="label" htmlFor="sauna-book-privacy">
+          Session
+        </label>
+        <select id="sauna-book-privacy" name="privacy" className="input">
+          <option value="PRIVATE">Private — no one else can book this time</option>
+          <option value="OPEN">Open — other members can join</option>
+        </select>
+        <p className="mt-1 text-xs text-ink-500">
+          Times marked “open session” already have someone in an open session — choose Open to
+          add them to it.
+        </p>
+      </div>
       <label className="flex items-center gap-2 text-sm text-ink-700">
         <input type="checkbox" name="comp" />
         Complimentary (doesn&apos;t use a session)

@@ -105,6 +105,13 @@ export default async function AdminSaunaPage() {
             {b.user.firstName} {b.user.lastName}
           </Link>
           <span className="block text-xs text-ink-500">
+            <span
+              className={`mr-1 badge ${
+                b.privacy === "OPEN" ? "bg-clay-100 text-ink-700" : "bg-brand-50 text-brand-700"
+              }`}
+            >
+              {b.privacy === "OPEN" ? "Open" : "Private"}
+            </span>
             {b.people > 1 ? `${b.people} people${b.guestNames ? ` (${b.guestNames})` : ""} · ` : ""}
             {b.membership
               ? `${b.membership.plan.name}${b.usedIncluded ? " · included monthly session" : ""}${
@@ -133,7 +140,7 @@ export default async function AdminSaunaPage() {
           <h1 className="text-2xl font-bold">Sauna</h1>
           <p className="text-sm text-ink-500">
             Bookings for the {s.name} · {s.sessionMinutes}-min sessions with{" "}
-            {s.bufferMinutes} min between
+            {s.bufferMinutes} min between · holds {s.capacity}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -257,7 +264,11 @@ export default async function AdminSaunaPage() {
                     .map((x) => ({
                       start: x.start.toISOString(),
                       label: clockLabel(x.start),
-                      open: x.status === "open",
+                      open: x.status === "open" || x.status === "shared",
+                      note:
+                        x.status === "shared"
+                          ? `open session, ${x.spotsLeft} spot${x.spotsLeft === 1 ? "" : "s"} left`
+                          : undefined,
                     })),
                 }))}
             />

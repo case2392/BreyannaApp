@@ -169,6 +169,8 @@ model MembershipPlan {
   // Add-on plans: only members holding one of these plans (comma-separated
   // plan ids) can see and buy it, e.g. "Mommy & Me add-on" for Founding.
   requiresPlanIds      String?
+  // Optional ribbon on the plan card, e.g. "Most popular".
+  badge                String?
   // Optional sale: shown as the sale price with the regular price crossed out,
   // and charged at checkout, from saleStartsAt (blank = now) until saleEndsAt
   // (studio wall-clock times). Null salePriceCents = no sale.
@@ -350,6 +352,9 @@ model SaunaBooking {
   endsAt       DateTime
   // People in the session (the member + guests).
   people       Int      @default(1)
+  // "PRIVATE" (the sauna is theirs for this time) | "OPEN" (other members
+  // can join until the sauna is full).
+  privacy      String   @default("PRIVATE")
   guestNames   String?
   // The sauna membership used, and how many sessions it was charged (refunded
   // on a timely cancel).

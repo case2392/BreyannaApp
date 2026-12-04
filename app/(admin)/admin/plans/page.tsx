@@ -87,6 +87,7 @@ export default async function PlansPage() {
                 bonusClassesPerMonth: p.bonusClassesPerMonth,
                 bonusClassTypeIds: (p.bonusClassTypeIds ?? "").split(",").filter(Boolean),
                 requiresPlanIds: (p.requiresPlanIds ?? "").split(",").filter(Boolean),
+                badge: p.badge,
                 requiresPlanNames: plans
                   .filter((x) => (p.requiresPlanIds ?? "").split(",").includes(x.id))
                   .map((x) => x.name),

@@ -452,6 +452,7 @@ export async function createPlan(_prev: unknown, formData: FormData) {
         category === "SAUNA" ? 0 : Number(formData.get("guestPasses")) || 0,
       saunaPerMonth: category === "SAUNA" ? 0 : saunaIncluded(formData),
       ...bonusClasses(formData, category),
+      badge: String(formData.get("badge") || "").trim().slice(0, 24) || null,
       requiresPlanIds:
         formData
           .getAll("requiresPlanIds")
@@ -515,6 +516,7 @@ export async function updatePlan(_prev: unknown, formData: FormData) {
         category === "SAUNA" ? 0 : Number(formData.get("guestPasses")) || 0,
       saunaPerMonth: category === "SAUNA" ? 0 : saunaIncluded(formData),
       ...bonusClasses(formData, category),
+      badge: String(formData.get("badge") || "").trim().slice(0, 24) || null,
       requiresPlanIds:
         formData
           .getAll("requiresPlanIds")

@@ -148,6 +148,7 @@ export default async function BookingsPage() {
           <div className="text-sm text-ink-500">
             {dayLabel(b.startsAt)} · {rangeLabel(b.startsAt, b.endsAt)}
             {b.people > 1 ? ` · ${b.people} people` : ""}
+            {b.privacy === "OPEN" ? " · open session" : " · private"}
           </div>
         </div>
         {started ? (

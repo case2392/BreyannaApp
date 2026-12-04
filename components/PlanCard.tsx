@@ -11,6 +11,7 @@ export type PlanCardPlan = {
   category?: string;
   saunaPerMonth?: number;
   bonusClassesPerMonth?: number;
+  badge?: string | null;
   credits: number;
   priceCents: number;
   guestPassesPerMonth: number;
@@ -106,8 +107,13 @@ export function PlanCard({
     <div
       className={`card card-interactive relative flex w-full flex-col ${
         large ? "p-6" : "p-4 sm:p-5"
-      } ${sale ? "ring-2 ring-clay-300" : ""}`}
+      } ${sale ? "ring-2 ring-clay-300" : plan.badge ? "ring-2 ring-brand-500" : ""}`}
     >
+      {plan.badge && (
+        <span className="badge absolute -top-2.5 left-3 bg-brand-600 font-semibold text-white shadow-sm">
+          {plan.badge}
+        </span>
+      )}
       {sale && (
         <span className="badge absolute -top-2.5 right-3 bg-clay-300 font-semibold text-ink-900 shadow-sm">
           {savingsLabel(sale)}

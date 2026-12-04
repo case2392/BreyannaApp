@@ -25,6 +25,7 @@ export async function bookMySauna(input: {
   startsAt: string;
   people?: number;
   guestNames?: string;
+  privacy?: "PRIVATE" | "OPEN";
   acceptGuidelines?: boolean;
 }) {
   const user = await getCurrentUser();
@@ -54,6 +55,7 @@ export async function saveSaunaSettingsForm(_prev: unknown, formData: FormData) 
     sessionMinutes: formData.get("sessionMinutes"),
     bufferMinutes: formData.get("bufferMinutes"),
     maxPeople: formData.get("maxPeople"),
+    capacity: formData.get("capacity"),
     bookAheadDays: formData.get("bookAheadDays"),
     minNoticeMinutes: formData.get("minNoticeMinutes"),
     cancelHours: formData.get("cancelHours"),
@@ -85,6 +87,7 @@ export async function staffBookSauna(_prev: unknown, formData: FormData) {
     userId,
     startsAt,
     people: Number(formData.get("people")) || 1,
+    privacy: formData.get("privacy") === "OPEN" ? "OPEN" : "PRIVATE",
     guestNames: String(formData.get("guestNames") || ""),
     staff: true,
     comp: formData.get("comp") === "on",

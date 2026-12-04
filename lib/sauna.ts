@@ -120,7 +120,7 @@ async function busyBetween(from: Date, to: Date, userId?: string): Promise<Busy[
         startsAt: { lt: to },
         endsAt: { gt: new Date(from.getTime() - 3 * 60 * MIN) },
       },
-      select: { startsAt: true, endsAt: true, userId: true },
+      select: { startsAt: true, endsAt: true, userId: true, people: true, privacy: true },
     }),
     prisma.saunaBlock.findMany({
       where: { startsAt: { lt: to }, endsAt: { gt: from } },
@@ -128,7 +128,13 @@ async function busyBetween(from: Date, to: Date, userId?: string): Promise<Busy[
     }),
   ]);
   return [
-    ...bookings.map((b) => ({ startsAt: b.startsAt, endsAt: b.endsAt, mine: b.userId === userId })),
+    ...bookings.map((b) => ({
+      startsAt: b.startsAt,
+      endsAt: b.endsAt,
+      mine: b.userId === userId,
+      people: b.people,
+      privacy: b.privacy,
+    })),
     ...blocks.map((b) => ({ ...b, blocked: true })),
   ];
 }
@@ -156,6 +162,9 @@ export type SaunaBookInput = {
   startsAt: string; // ISO of the slot start
   people?: number;
   guestNames?: string;
+  // "PRIVATE" (whole sauna) or "OPEN" (others can join). Joining someone's
+  // open session is always "OPEN".
+  privacy?: "PRIVATE" | "OPEN";
   acceptGuidelines?: boolean;
   // Staff booking on a member's behalf: skips notice/daily limit, and with
   // comp=true doesn't use a session.
@@ -173,7 +182,8 @@ export async function bookSauna(
   const start = new Date(input.startsAt);
   if (isNaN(start.getTime())) return { ok: false, error: "Please pick a time." };
   const day = dayKey(start);
-  const people = Math.min(s.maxPeople, Math.max(1, Math.round(input.people ?? 1)));
+  let people = Math.min(s.maxPeople, Math.max(1, Math.round(input.people ?? 1)));
+  const privacy: "PRIVATE" | "OPEN" = input.privacy === "OPEN" ? "OPEN" : "PRIVATE";
 
   // Must be a real, open slot.
   const [avail] = await saunaAvailability(s, input.userId, {
@@ -187,6 +197,17 @@ export async function bookSauna(
     return { ok: false, error: "Sorry — that time was just taken. Please pick another." };
   if (slot.status === "past")
     return { ok: false, error: "That time is too soon to book — please pick a later one." };
+  if (slot.status === "shared" && privacy === "PRIVATE")
+    return {
+      ok: false,
+      error: "Someone's already in an open session at this time — you can join it, or pick an empty time to book privately.",
+    };
+  if (privacy === "OPEN" && people > slot.spotsLeft)
+    return {
+      ok: false,
+      error: `Only ${slot.spotsLeft} spot${slot.spotsLeft === 1 ? "" : "s"} left in this open session.`,
+    };
+  people = Math.min(people, privacy === "OPEN" ? slot.spotsLeft : s.maxPeople);
   if (!input.staff) {
     const now = studioNow();
     const last = new Date(`${dayKey(now)}T00:00:00Z`).getTime() + s.bookAheadDays * 24 * 60 * MIN;
@@ -279,15 +300,19 @@ export async function bookSauna(
         // Re-check for a clash inside the transaction (two people tapping the
         // same time at once).
         const buffer = s.bufferMinutes * MIN;
-        const clash = await tx.saunaBooking.findFirst({
+        const inWay = await tx.saunaBooking.findMany({
           where: {
             status: { in: ["BOOKED", "ATTENDED", "NO_SHOW"] },
             startsAt: { lt: new Date(end.getTime() + buffer) },
             endsAt: { gt: new Date(start.getTime() - buffer) },
           },
-          select: { id: true },
+          select: { startsAt: true, people: true, privacy: true },
         });
-        if (clash) throw new Error("TAKEN");
+        const same = inWay.filter((b) => b.startsAt.getTime() === start.getTime());
+        if (inWay.length > same.length) throw new Error("TAKEN");
+        if (privacy === "PRIVATE" && same.length > 0) throw new Error("TAKEN");
+        if (same.some((b) => b.privacy === "PRIVATE")) throw new Error("TAKEN");
+        if (same.reduce((n, b) => n + b.people, 0) + people > s.capacity) throw new Error("FULL");
         // Re-check the monthly allowance (two bookings at once).
         if (usedIncluded && membershipId) {
           const used = await includedUsedInMonth(membershipId, start, tx);
@@ -306,6 +331,7 @@ export async function bookSauna(
             startsAt: start,
             endsAt: end,
             people,
+            privacy,
             guestNames: input.guestNames?.trim().slice(0, 200) || null,
             membershipId,
             packId,
@@ -324,6 +350,7 @@ export async function bookSauna(
       `Sauna booked: ${user.firstName} ${user.lastName}`,
       `${user.firstName} ${user.lastName} booked the sauna for ${when}` +
         (people > 1 ? ` (${people} people)` : "") +
+        ` · ${privacy === "OPEN" ? "open session" : "private"}` +
         (input.staff ? " — booked by staff." : ".")
     );
     if (user.email) {
@@ -332,6 +359,9 @@ export async function bookSauna(
         `Your sauna session — ${when}`,
         `Hi ${user.firstName},\n\nYou're booked for the ${s.name}:\n${when}` +
           (people > 1 ? ` · ${people} people` : "") +
+          (privacy === "OPEN"
+            ? "\nOpen session — other members may join you."
+            : "\nPrivate session — the sauna is all yours.") +
           `\n\nPlease arrive about 5 minutes early and bring water. Your time starts at your reserved time.\n\n` +
           (s.cancelHours > 0
             ? `Need to cancel? Cancel from your account at least ${s.cancelHours} hour${s.cancelHours === 1 ? "" : "s"} before and you'll get your session back.\n\n`
@@ -343,6 +373,8 @@ export async function bookSauna(
   } catch (e: any) {
     if (e?.message === "NO_CREDITS")
       return { ok: false, needPlan: true, error: "You don't have enough sauna sessions left." };
+    if (e?.message === "FULL")
+      return { ok: false, error: "That open session just filled up — please pick another time." };
     if (e?.message === "NO_INCLUDED")
       return {
         ok: false,

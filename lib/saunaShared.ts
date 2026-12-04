@@ -15,8 +15,11 @@ export type SaunaSettings = {
   bufferMinutes: number;
   // Index 0 = Sunday … 6 = Saturday.
   hours: SaunaDayHours[];
-  // Most people allowed in one private booking (the member + guests).
+  // Most people allowed in one booking (the member + guests).
   maxPeople: number;
+  // How many people the sauna holds at once. An open session can be joined
+  // by other members until it's full; a private one takes the whole sauna.
+  capacity: number;
   bookAheadDays: number;
   minNoticeMinutes: number;
   // Cancel at least this many hours ahead to get the session back.
@@ -42,11 +45,14 @@ export const DEFAULT_SAUNA_GUIDELINES = `• Drink water before and after your s
 • Not recommended after alcohol or if you feel ill.
 • Wipe down the bench with the towel provided when you're done.`;
 
+const OLD_DESCRIPTION =
+  "Unwind in our Sunlighten mPulse Discover full-spectrum infrared sauna. Your session is private — the sauna is all yours.";
+
 export const DEFAULT_SAUNA_SETTINGS: SaunaSettings = {
   enabled: false,
   name: "Infrared Sauna",
   description:
-    "Unwind in our Sunlighten mPulse Discover full-spectrum infrared sauna. Your session is private — the sauna is all yours.",
+    "Unwind in our Sunlighten mPulse Discover full-spectrum infrared sauna. Book a private session just for you, or an open session other members can join.",
   sessionMinutes: 30,
   bufferMinutes: 15,
   hours: [
@@ -59,6 +65,7 @@ export const DEFAULT_SAUNA_SETTINGS: SaunaSettings = {
     { closed: false, open: "08:00", close: "14:00" }, // Sat
   ],
   maxPeople: 1,
+  capacity: 4,
   bookAheadDays: 14,
   minNoticeMinutes: 30,
   cancelHours: 12,
@@ -87,11 +94,15 @@ export function normalizeSaunaSettings(raw: any): SaunaSettings {
   return {
     enabled: Boolean(raw?.enabled),
     name: String(raw?.name ?? "").trim() || d.name,
-    description: String(raw?.description ?? "").trim() || d.description,
+    // The old default said every session was private — update it.
+    description:
+      (String(raw?.description ?? "").trim() === OLD_DESCRIPTION ? "" : String(raw?.description ?? "").trim()) ||
+      d.description,
     sessionMinutes: clampInt(raw?.sessionMinutes, 10, 180, d.sessionMinutes),
     bufferMinutes: clampInt(raw?.bufferMinutes, 0, 120, d.bufferMinutes),
     hours,
-    maxPeople: clampInt(raw?.maxPeople, 1, 4, d.maxPeople),
+    maxPeople: clampInt(raw?.maxPeople, 1, 8, d.maxPeople),
+    capacity: clampInt(raw?.capacity, 1, 8, d.capacity),
     bookAheadDays: clampInt(raw?.bookAheadDays, 1, 60, d.bookAheadDays),
     minNoticeMinutes: clampInt(raw?.minNoticeMinutes, 0, 24 * 60, d.minNoticeMinutes),
     cancelHours: clampInt(raw?.cancelHours, 0, 72, d.cancelHours),
@@ -120,9 +131,18 @@ export function slotStarts(day: string, s: SaunaSettings): Date[] {
   return out;
 }
 
-export type SlotStatus = "open" | "taken" | "mine" | "past" | "blocked";
+// open = empty (book private or open) · shared = an open session others can
+// join · taken = private or full.
+export type SlotStatus = "open" | "shared" | "taken" | "mine" | "past" | "blocked";
 
-export type Busy = { startsAt: Date; endsAt: Date; mine?: boolean; blocked?: boolean };
+export type Busy = {
+  startsAt: Date;
+  endsAt: Date;
+  mine?: boolean;
+  blocked?: boolean;
+  people?: number;
+  privacy?: string;
+};
 
 // Status of each slot on a day, given existing bookings and blocks.
 export function daySlots(
@@ -131,24 +151,32 @@ export function daySlots(
   busy: Busy[],
   now: Date,
   opts: { ignoreNotice?: boolean } = {}
-): { start: Date; end: Date; status: SlotStatus }[] {
+): { start: Date; end: Date; status: SlotStatus; spotsLeft: number }[] {
   const earliest = now.getTime() + (opts.ignoreNotice ? 0 : s.minNoticeMinutes * MIN);
   const buffer = s.bufferMinutes * MIN;
   return slotStarts(day, s).map((start) => {
     const end = new Date(start.getTime() + s.sessionMinutes * MIN);
-    // A slot is unavailable if it overlaps a booking (plus its cleanup time)
-    // or a block.
-    const hit = busy.find(
+    const hits = busy.filter(
       (b) =>
         start.getTime() < b.endsAt.getTime() + (b.blocked ? 0 : buffer) &&
         b.startsAt.getTime() < end.getTime() + (b.blocked ? 0 : buffer)
     );
-    let status: SlotStatus = "open";
-    if (hit?.mine) status = "mine";
-    else if (hit?.blocked) status = "blocked";
-    else if (hit) status = "taken";
-    else if (start.getTime() < earliest) status = "past";
-    return { start, end, status };
+    // Bookings for exactly this session vs. anything else in the way (a
+    // block, or a booking at an odd time).
+    const same = hits.filter((b) => !b.blocked && b.startsAt.getTime() === start.getTime());
+    const other = hits.find((b) => b.blocked || b.startsAt.getTime() !== start.getTime());
+    const used = same.reduce((n, b) => n + (b.people ?? 1), 0);
+    const spotsLeft = Math.max(0, s.capacity - used);
+
+    let status: SlotStatus;
+    if (same.some((b) => b.mine)) status = "mine";
+    else if (other?.blocked) status = "blocked";
+    else if (other) status = "taken";
+    else if (same.some((b) => (b.privacy ?? "PRIVATE") === "PRIVATE")) status = "taken";
+    else if (same.length === 0) status = "open";
+    else status = spotsLeft > 0 ? "shared" : "taken";
+    if ((status === "open" || status === "shared") && start.getTime() < earliest) status = "past";
+    return { start, end, status, spotsLeft: status === "open" ? s.capacity : spotsLeft };
   });
 }
 

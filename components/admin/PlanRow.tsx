@@ -35,6 +35,7 @@ type Plan = {
   bonusClassTypeIds: string[];
   requiresPlanIds: string[];
   requiresPlanNames: string[];
+  badge: string | null;
   credits: number;
   priceCents: number;
   durationDays: number;
@@ -129,6 +130,16 @@ export function PlanRow({
           <div className="sm:col-span-2">
             <label className="label">Description</label>
             <input name="description" defaultValue={plan.description ?? ""} className="input" />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="label">Badge (optional)</label>
+            <input
+              name="badge"
+              defaultValue={plan.badge ?? ""}
+              maxLength={24}
+              className="input"
+              placeholder="e.g. Most popular"
+            />
           </div>
           <div>
             <label className="label">Type</label>
@@ -237,6 +248,7 @@ export function PlanRow({
           {plan.category === "SAUNA" && (
             <span className="badge bg-clay-100 text-ink-700">Sauna</span>
           )}
+          {plan.badge && <span className="badge bg-brand-600 text-white">{plan.badge}</span>}
           <span className="badge bg-ink-100 text-ink-600">
             {plan.category === "SAUNA"
               ? { UNLIMITED: "Unlimited", PACK: "Session pack", DROP_IN: "Single session" }[plan.kind]

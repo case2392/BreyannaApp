@@ -28,7 +28,7 @@ export function planInclusions(plan: {
       plan.kind === "UNLIMITED"
         ? "Unlimited sauna sessions"
         : `${plan.credits} sauna session${plan.credits === 1 ? "" : "s"}`,
-      "Private — the sauna is all yours",
+      "Private or open sessions",
       plan.kind === "UNLIMITED" ? "Auto-renews monthly" : "Sessions never expire",
     ];
   }

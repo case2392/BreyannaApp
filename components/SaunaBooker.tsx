@@ -11,7 +11,7 @@ export type SaunaDay = {
   weekday: string; // "Sat"
   date: string; // "Nov 28"
   relative: string | null; // "Today" / "Tomorrow"
-  slots: { start: string; label: string; range: string; status: string }[];
+  slots: { start: string; label: string; range: string; status: string; spotsLeft: number }[];
 };
 
 export type SaunaPlanOption = {
@@ -37,6 +37,7 @@ export function SaunaBooker({
   needsGuidelines,
   guidelines,
   maxPeople,
+  capacity,
   cancelHours,
   initialSlot,
   justPurchased,
@@ -47,24 +48,30 @@ export function SaunaBooker({
   needsGuidelines: boolean;
   guidelines: string;
   maxPeople: number;
+  capacity: number;
   cancelHours: number;
   initialSlot: string | null;
   justPurchased: boolean;
 }) {
   const router = useRouter();
   const firstOpenDay =
-    days.find((d) => d.slots.some((s) => s.status === "open"))?.day ?? days[0]?.day;
+    days.find((d) => d.slots.some((s) => s.status === "open" || s.status === "shared"))?.day ??
+    days[0]?.day;
   const initialDay =
     (initialSlot && days.find((d) => d.slots.some((s) => s.start === initialSlot))?.day) ||
     firstOpenDay;
   const [day, setDay] = useState(initialDay);
   const [slot, setSlot] = useState<string | null>(
     initialSlot &&
-      days.some((d) => d.slots.some((s) => s.start === initialSlot && s.status === "open"))
+      days.some((d) =>
+        d.slots.some((s) => s.start === initialSlot && (s.status === "open" || s.status === "shared"))
+      )
       ? initialSlot
       : null
   );
   const [people, setPeople] = useState(1);
+  // Private or open — asked for an empty time; joining is always open.
+  const [privacy, setPrivacy] = useState<"PRIVATE" | "OPEN" | null>(null);
   const [guestNames, setGuestNames] = useState("");
   const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +89,11 @@ export function SaunaBooker({
   useEffect(() => {
     if (slot) panelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [slot]);
+
+  // Joining someone's open session vs. booking an empty time.
+  const joining = chosen?.status === "shared";
+  const maxHere = joining ? Math.min(maxPeople, chosen?.spotsLeft ?? 1) : maxPeople;
+  const needPrivacyChoice = Boolean(chosen) && !joining && privacy === null;
 
   // What this booking costs and whether they can cover it.
   const month = chosen?.start.slice(0, 7) ?? "";
@@ -119,6 +131,7 @@ export function SaunaBooker({
         startsAt: slot,
         people,
         guestNames,
+        privacy: joining ? "OPEN" : privacy ?? "PRIVATE",
         acceptGuidelines: agree,
       });
       if (!res.ok) {
@@ -163,7 +176,7 @@ export function SaunaBooker({
       </h2>
       <div className="scroll-nav -mx-4 gap-2 px-4 pb-2">
         {days.map((d) => {
-          const open = d.slots.filter((s) => s.status === "open").length;
+          const open = d.slots.filter((s) => s.status === "open" || s.status === "shared").length;
           const active = d.day === day;
           return (
             <button
@@ -204,7 +217,8 @@ export function SaunaBooker({
           {current.slots
             .filter((s) => s.status !== "past")
             .map((s) => {
-              const isOpen = s.status === "open";
+              const isOpen = s.status === "open" || s.status === "shared";
+              const shared = s.status === "shared";
               const mine = s.status === "mine";
               const selected = s.start === slot;
               return (
@@ -214,6 +228,8 @@ export function SaunaBooker({
                   disabled={!isOpen}
                   onClick={() => {
                     setSlot(s.start);
+                    setPrivacy(null);
+                    setPeople(1);
                     setError(null);
                     setBooked(null);
                   }}
@@ -223,6 +239,8 @@ export function SaunaBooker({
                       ? "border-brand-600 bg-brand-600 text-white shadow-btn"
                       : mine
                       ? "border-green-300 bg-green-50 text-green-800"
+                      : shared
+                      ? "border-clay-300 bg-clay-100/60 text-ink-800 hover:border-brand-400"
                       : isOpen
                       ? "border-ink-200 bg-white text-ink-800 hover:border-brand-400 hover:bg-brand-50"
                       : "cursor-not-allowed border-ink-100 bg-ink-50 text-ink-400 line-through"
@@ -230,6 +248,11 @@ export function SaunaBooker({
                 >
                   {s.label}
                   {mine && <span className="block text-[10px] font-medium no-underline">Yours ✓</span>}
+                  {shared && (
+                    <span className={`block text-[10px] font-medium ${selected ? "text-white/90" : "text-ink-600"}`}>
+                      Open · {s.spotsLeft} spot{s.spotsLeft === 1 ? "" : "s"} left
+                    </span>
+                  )}
                   {!isOpen && !mine && (
                     <span className="sr-only"> — {s.status === "blocked" ? "unavailable" : "booked"}</span>
                   )}
@@ -243,6 +266,13 @@ export function SaunaBooker({
         </p>
       )}
 
+      {current && current.slots.some((s) => s.status === "shared") && (
+        <p className="mt-2 text-xs text-ink-500">
+          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-clay-300 bg-clay-100" />
+          Open sessions — another member is going; join them if there&apos;s room.
+        </p>
+      )}
+
       {/* Confirm */}
       {chosen && (
         <div ref={panelRef} className="card mt-5 scroll-mt-24 border-brand-200 p-5">
@@ -253,7 +283,51 @@ export function SaunaBooker({
             {chosen.d.weekday}, {chosen.d.date} · {chosen.range}
           </p>
 
-          {maxPeople > 1 && (
+          {joining ? (
+            <p className="mt-3 rounded-xl bg-clay-100/60 px-3 py-2 text-sm text-ink-700">
+              🤝 <b>Open session</b> — another member is going at this time. You&apos;re
+              joining them ({chosen.spotsLeft} of {capacity} spots left).
+            </p>
+          ) : (
+            <fieldset className="mt-4">
+              <legend className="mb-2 text-sm font-medium text-ink-800">
+                How would you like this session?
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {[
+                  {
+                    v: "PRIVATE" as const,
+                    title: "🔒 Private",
+                    text: "The sauna is all yours (plus any guests you bring). No one else can book this time.",
+                  },
+                  {
+                    v: "OPEN" as const,
+                    title: "🤝 Open",
+                    text: `Other members can join you, up to ${capacity} people. Great for connecting!`,
+                  },
+                ].map((o) => (
+                  <label
+                    key={o.v}
+                    className="flex cursor-pointer gap-2 rounded-xl border border-ink-200 p-3 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50"
+                  >
+                    <input
+                      type="radio"
+                      name="sauna-privacy"
+                      checked={privacy === o.v}
+                      onChange={() => setPrivacy(o.v)}
+                      className="mt-1"
+                    />
+                    <span>
+                      <span className="font-semibold text-ink-900">{o.title}</span>
+                      <span className="mt-0.5 block text-xs text-ink-600">{o.text}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+
+          {maxHere > 1 && (
             <div className="mt-4">
               <label className="label" htmlFor="sauna-people">
                 Who&apos;s coming?
@@ -264,7 +338,7 @@ export function SaunaBooker({
                 value={people}
                 onChange={(e) => setPeople(Number(e.target.value))}
               >
-                {Array.from({ length: maxPeople }, (_, i) => i + 1).map((n) => (
+                {Array.from({ length: maxHere }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>
                     {n === 1 ? "Just me" : `Me + ${n - 1} guest${n === 2 ? "" : "s"}`}
                   </option>
@@ -368,7 +442,7 @@ export function SaunaBooker({
               <button
                 type="button"
                 className="btn-primary px-6"
-                disabled={pending || (needsGuidelines && !agree)}
+                disabled={pending || (needsGuidelines && !agree) || needPrivacyChoice}
                 onClick={book}
               >
                 {pending ? "Booking…" : "Book this time"}

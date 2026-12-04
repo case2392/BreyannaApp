@@ -87,6 +87,7 @@ export default async function SaunaPage({
         label: clockLabel(x.start),
         range: rangeLabel(x.start, x.end),
         status: x.status,
+        spotsLeft: x.spotsLeft,
       })),
     };
   });
@@ -131,8 +132,8 @@ export default async function SaunaPage({
         <h1 className="text-2xl font-bold">{s.name}</h1>
         <p className="mt-1 max-w-2xl text-sm text-ink-600">{s.description}</p>
         <p className="mt-1 text-xs text-ink-500">
-          {s.sessionMinutes}-minute private sessions
-          {s.maxPeople > 1 ? ` · up to ${s.maxPeople} people` : ""}
+          {s.sessionMinutes}-minute sessions · private, or open to other members (up to{" "}
+          {s.capacity} at once)
         </p>
       </div>
 
@@ -211,6 +212,7 @@ export default async function SaunaPage({
                       <div className="text-xs text-ink-500">
                         {rangeLabel(b.startsAt, b.endsAt)}
                         {b.people > 1 ? ` · ${b.people} people` : ""}
+                        {b.privacy === "OPEN" ? " · open session" : " · private"}
                       </div>
                     </div>
                     {started ? (
@@ -245,6 +247,7 @@ export default async function SaunaPage({
         needsGuidelines={!me?.saunaWaiverAt}
         guidelines={s.guidelines}
         maxPeople={s.maxPeople}
+        capacity={s.capacity}
         cancelHours={s.cancelHours}
         initialSlot={searchParams.slot ?? null}
         justPurchased={searchParams.status === "success"}

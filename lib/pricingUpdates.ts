@@ -94,3 +94,110 @@ export async function hidePioneerForNew() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: the new main membership and the add-ons.
+//  - "Adult + Mommy & Me Unlimited" $95, badge "Most popular" — bookable
+//    wherever Founding or Mommy & Me Unlimited is (1 guest pass + 1 sauna a
+//    month, like Founding).
+//  - "Unlimited Sauna Add-On" $45/mo for Founding, Mommy & Me Unlimited and the
+//    $95 plan.
+//  - "Mommy & Me Add-On" $20/mo for Founding members.
+const BUNDLE_FLAG = "bundlePlansDec2026";
+export async function createBundlePlans() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: BUNDLE_FLAG } })) return;
+    const plans = await prisma.membershipPlan.findMany();
+    const founding = plans.find(
+      (p) => p.category === "CLASS" && p.name.trim().toLowerCase() === "founding"
+    );
+    const mommy = plans.find(
+      (p) =>
+        p.category === "CLASS" &&
+        p.kind === "UNLIMITED" &&
+        !p.requiresPlanIds &&
+        /mommy/i.test(p.name) &&
+        /unlimited/i.test(p.name)
+    );
+    const byName = (n: string) => plans.find((p) => p.name.toLowerCase() === n.toLowerCase());
+
+    // Give a new plan the same class access as existing ones.
+    async function allowWhereverAllowed(newId: string, likeIds: string[]) {
+      if (likeIds.length === 0) return;
+      const types = await prisma.classType.findMany({
+        where: { allowedPlanIds: { not: null } },
+        select: { id: true, allowedPlanIds: true },
+      });
+      for (const t of types) {
+        const ids = (t.allowedPlanIds ?? "").split(",").filter(Boolean);
+        if (likeIds.some((id) => ids.includes(id)) && !ids.includes(newId)) {
+          await prisma.classType.update({
+            where: { id: t.id },
+            data: { allowedPlanIds: [...ids, newId].join(",") },
+          });
+        }
+      }
+    }
+
+    let bundle = byName("Adult + Mommy & Me Unlimited");
+    if (!bundle) {
+      bundle = await prisma.membershipPlan.create({
+        data: {
+          name: "Adult + Mommy & Me Unlimited",
+          description:
+            "Unlimited adult classes and unlimited Mommy & Me — come on your own or bring your littles.",
+          category: "CLASS",
+          kind: "UNLIMITED",
+          priceCents: 9500,
+          credits: 0,
+          guestPassesPerMonth: 1,
+          saunaPerMonth: 1,
+          badge: "Most popular",
+        },
+      });
+      await allowWhereverAllowed(
+        bundle.id,
+        [founding?.id, mommy?.id].filter((x): x is string => Boolean(x))
+      );
+    }
+
+    if (!byName("Unlimited Sauna Add-On")) {
+      await prisma.membershipPlan.create({
+        data: {
+          name: "Unlimited Sauna Add-On",
+          description: "Add unlimited infrared sauna to your membership.",
+          category: "SAUNA",
+          kind: "UNLIMITED",
+          priceCents: 4500,
+          credits: 0,
+          requiresPlanIds: [founding?.id, mommy?.id, bundle.id].filter(Boolean).join(","),
+        },
+      });
+    }
+
+    if (founding && !byName("Mommy & Me Add-On")) {
+      const addOn = await prisma.membershipPlan.create({
+        data: {
+          name: "Mommy & Me Add-On",
+          description: "Add unlimited Mommy & Me classes to your Founding membership.",
+          category: "CLASS",
+          kind: "UNLIMITED",
+          priceCents: 2000,
+          credits: 0,
+          requiresPlanIds: founding.id,
+          // Same reach as Mommy & Me Unlimited.
+          restrictedClass: mommy?.restrictedClass ?? null,
+        },
+      });
+      if (mommy) await allowWhereverAllowed(addOn.id, [mommy.id]);
+    }
+
+    await prisma.appSetting.create({
+      data: {
+        key: BUNDLE_FLAG,
+        value: JSON.stringify({ at: new Date().toISOString(), founding: Boolean(founding), mommy: Boolean(mommy) }),
+      },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}

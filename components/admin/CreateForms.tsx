@@ -213,6 +213,10 @@ export function CreatePlanForm({
           <label className="label">Description</label>
           <input name="description" className="input" placeholder="Optional" />
         </div>
+        <div>
+          <label className="label">Badge (optional)</label>
+          <input name="badge" className="input" maxLength={24} placeholder="e.g. Most popular" />
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="label">Type</label>
