@@ -64,7 +64,7 @@ export function planPerks(plan: {
   if (plan.category === "SAUNA") return [];
   const perks: string[] = [];
   const bonus = plan.bonusClassesPerMonth ?? 0;
-  if (bonus > 0) perks.push(`Plus ${bonus} adult class${bonus === 1 ? "" : "es"} a month`);
+  if (bonus > 0) perks.push(`Plus ${bonus} free adult class${bonus === 1 ? "" : "es"} a month`);
   const sauna = plan.saunaPerMonth ?? 0;
   if (sauna < 0) perks.push("Unlimited infrared sauna");
   else if (sauna > 0)

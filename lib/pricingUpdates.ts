@@ -259,3 +259,30 @@ export async function applyPackForBoth() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: Mommy & Me Unlimited's description mentions its free adult class.
+const MOMMY_DESC_FLAG = "mommyAdultClassDescDec2026";
+export async function addAdultClassToMommyDescription() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: MOMMY_DESC_FLAG } })) return;
+    const plans = await prisma.membershipPlan.findMany({
+      where: { category: "CLASS", kind: "UNLIMITED", requiresPlanIds: null },
+      select: { id: true, name: true, description: true },
+    });
+    const mommy = plans.filter((p) => /mommy/i.test(p.name) && /unlimited/i.test(p.name));
+    for (const p of mommy) {
+      const d = (p.description ?? "").trim();
+      if (/adult class/i.test(d)) continue; // already says so
+      const sep = d === "" ? "" : /[.!?]$/.test(d) ? " " : ". ";
+      await prisma.membershipPlan.update({
+        where: { id: p.id },
+        data: { description: `${d}${sep}Plus 1 free adult class each month.` },
+      });
+    }
+    await prisma.appSetting.create({
+      data: { key: MOMMY_DESC_FLAG, value: JSON.stringify({ at: new Date().toISOString(), updated: mommy.length }) },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}
