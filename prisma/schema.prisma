@@ -171,6 +171,9 @@ model MembershipPlan {
   requiresPlanIds      String?
   // Optional ribbon on the plan card, e.g. "Most popular".
   badge                String?
+  // Custom bullet points for the plan card, as JSON [{ text, highlight }].
+  // Null = the automatic bullets (built from the plan's settings).
+  bullets              String?
   // Optional sale: shown as the sale price with the regular price crossed out,
   // and charged at checkout, from saleStartsAt (blank = now) until saleEndsAt
   // (studio wall-clock times). Null salePriceCents = no sale.

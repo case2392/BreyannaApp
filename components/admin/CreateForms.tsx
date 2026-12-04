@@ -1,6 +1,7 @@
 "use client";
 
 import { SaleFields } from "@/components/admin/SaleFields";
+import { BulletEditor } from "@/components/admin/BulletEditor";
 import {
   PlanCategoryPicker,
   SaunaIncludedField,
@@ -298,6 +299,9 @@ export function CreatePlanForm({
           <BonusClassesField classTypes={bonusClassTypes} />
         </div>
       )}
+      <div className="mt-4">
+        <BulletEditor initial={[]} automatic={[]} custom={false} />
+      </div>
       {otherPlans.length > 0 && (
         <div className="mt-4">
           <AddOnField plans={otherPlans} />

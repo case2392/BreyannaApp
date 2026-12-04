@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { money, planInclusions, planPerks } from "@/lib/format";
+import { money, planBullets } from "@/lib/format";
 import { activeSale, saleEndsLabel, savingsLabel } from "@/lib/sale";
 import { PriceTag, displayMoney } from "@/components/PriceTag";
 
@@ -12,6 +12,7 @@ export type PlanCardPlan = {
   saunaPerMonth?: number;
   bonusClassesPerMonth?: number;
   badge?: string | null;
+  bullets?: string | null;
   credits: number;
   priceCents: number;
   guestPassesPerMonth: number;
@@ -164,18 +165,15 @@ export function PlanCard({
           large ? "mt-4 text-sm" : "mt-3 text-xs sm:mb-5 sm:text-sm"
         }`}
       >
-        {planInclusions(plan).map((item) => (
-          <li key={item} className="flex gap-1.5">
-            <span className="text-brand-500" aria-hidden="true">
-              ✓
+        {planBullets(plan).map((b, i) => (
+          <li
+            key={`${i}-${b.text}`}
+            className={`flex gap-1.5 ${b.highlight ? "font-semibold text-brand-700" : ""}`}
+          >
+            <span className={b.highlight ? "" : "text-brand-500"} aria-hidden="true">
+              {b.highlight ? "✦" : "✓"}
             </span>
-            <span>{item}</span>
-          </li>
-        ))}
-        {planPerks(plan).map((perk) => (
-          <li key={perk} className="flex gap-1.5 font-semibold text-brand-700">
-            <span aria-hidden="true">✦</span>
-            <span>{perk}</span>
+            <span>{b.text}</span>
           </li>
         ))}
       </ul>

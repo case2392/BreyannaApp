@@ -10,7 +10,7 @@ import { grantMembership } from "@/lib/membership";
 import { stripe, stripeEnabled } from "@/lib/stripe";
 import { stripeMonthlyRate } from "@/lib/stripeRate";
 import { findExistingAccount, mergeAccounts } from "@/lib/accounts";
-import { capacityLimited, dayLabel, timeLabel, money } from "@/lib/format";
+import { capacityLimited, dayLabel, timeLabel, money, parseBullets } from "@/lib/format";
 import { bookClass, cancelGuestBooking, staffCancelBooking } from "@/lib/booking";
 import { fireAutomation } from "@/lib/automations";
 import { sendEmail } from "@/lib/messaging";
@@ -453,6 +453,13 @@ export async function createPlan(_prev: unknown, formData: FormData) {
       saunaPerMonth: category === "SAUNA" ? 0 : saunaIncluded(formData),
       ...bonusClasses(formData, category),
       badge: String(formData.get("badge") || "").trim().slice(0, 24) || null,
+      bullets:
+        formData.get("customBullets") === "on"
+          ? (() => {
+              const list = parseBullets(String(formData.get("bullets") || ""));
+              return list ? JSON.stringify(list) : null;
+            })()
+          : null,
       requiresPlanIds:
         formData
           .getAll("requiresPlanIds")
@@ -517,6 +524,13 @@ export async function updatePlan(_prev: unknown, formData: FormData) {
       saunaPerMonth: category === "SAUNA" ? 0 : saunaIncluded(formData),
       ...bonusClasses(formData, category),
       badge: String(formData.get("badge") || "").trim().slice(0, 24) || null,
+      bullets:
+        formData.get("customBullets") === "on"
+          ? (() => {
+              const list = parseBullets(String(formData.get("bullets") || ""));
+              return list ? JSON.stringify(list) : null;
+            })()
+          : null,
       requiresPlanIds:
         formData
           .getAll("requiresPlanIds")

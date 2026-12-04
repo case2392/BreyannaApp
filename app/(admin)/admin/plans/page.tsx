@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { CreatePlanForm } from "@/components/admin/CreateForms";
 import { PlanRow } from "@/components/admin/PlanRow";
 import { SaleBannerSettings } from "@/components/admin/SaleBannerSettings";
-import { money } from "@/lib/format";
+import { money, planBullets } from "@/lib/format";
 import { saleDefaults, saleSummary, activeSale, saleDurationLabel } from "@/lib/sale";
 import { getSaleBannerSettings } from "@/lib/saleBanner";
 import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
@@ -88,6 +88,9 @@ export default async function PlansPage() {
                 bonusClassTypeIds: (p.bonusClassTypeIds ?? "").split(",").filter(Boolean),
                 requiresPlanIds: (p.requiresPlanIds ?? "").split(",").filter(Boolean),
                 badge: p.badge,
+                bullets: planBullets(p),
+                automaticBullets: planBullets({ ...p, bullets: null }),
+                customBullets: Boolean(p.bullets),
                 requiresPlanNames: plans
                   .filter((x) => (p.requiresPlanIds ?? "").split(",").includes(x.id))
                   .map((x) => x.name),

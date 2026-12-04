@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { shortDate, planPerks, planInclusions, money } from "@/lib/format";
+import { shortDate, planPerks, planBullets, money } from "@/lib/format";
 import { openOffersFor } from "@/lib/offers";
 import { PriceTag } from "@/components/PriceTag";
 import { studioNow } from "@/lib/time";
@@ -147,16 +147,15 @@ export default async function MembershipsPage({
                   )}
                 </div>
                 <ul className="mt-3 space-y-1 text-xs text-ink-700 sm:text-sm">
-                  {planInclusions(o.plan).map((item) => (
-                    <li key={item} className="flex gap-1.5">
-                      <span className="text-brand-500" aria-hidden="true">✓</span>
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                  {planPerks(o.plan).map((perk) => (
-                    <li key={perk} className="flex gap-1.5 font-semibold text-brand-700">
-                      <span aria-hidden="true">✦</span>
-                      <span>{perk}</span>
+                  {planBullets(o.plan).map((b, i) => (
+                    <li
+                      key={`${i}-${b.text}`}
+                      className={`flex gap-1.5 ${b.highlight ? "font-semibold text-brand-700" : ""}`}
+                    >
+                      <span className={b.highlight ? "" : "text-brand-500"} aria-hidden="true">
+                        {b.highlight ? "✦" : "✓"}
+                      </span>
+                      <span>{b.text}</span>
                     </li>
                   ))}
                 </ul>

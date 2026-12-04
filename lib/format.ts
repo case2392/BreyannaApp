@@ -152,3 +152,40 @@ export function sameDay(a: Date, b: Date): boolean {
     a.getDate() === b.getDate()
   );
 }
+
+export type PlanBullet = { text: string; highlight: boolean };
+
+// The bullet points a plan card shows: the studio's own list if it has one,
+// otherwise the automatic ones (what's included, then highlighted perks).
+export function planBullets(plan: {
+  bullets?: string | null;
+  kind: string;
+  credits: number;
+  guestPassesPerMonth: number;
+  restrictedClass: string | null;
+  category?: string;
+  saunaPerMonth?: number;
+  bonusClassesPerMonth?: number;
+}): PlanBullet[] {
+  const custom = parseBullets(plan.bullets);
+  if (custom) return custom;
+  return [
+    ...planInclusions(plan).map((text) => ({ text, highlight: false })),
+    ...planPerks(plan).map((text) => ({ text, highlight: true })),
+  ];
+}
+
+// Read stored custom bullets; null when there aren't any (or they're invalid).
+export function parseBullets(raw: string | null | undefined): PlanBullet[] | null {
+  if (!raw) return null;
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return null;
+    const clean = list
+      .map((b: any) => ({ text: String(b?.text ?? "").trim().slice(0, 140), highlight: Boolean(b?.highlight) }))
+      .filter((b: PlanBullet) => b.text);
+    return clean.length ? clean.slice(0, 15) : null;
+  } catch {
+    return null;
+  }
+}

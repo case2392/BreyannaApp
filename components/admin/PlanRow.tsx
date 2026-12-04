@@ -6,6 +6,7 @@ import { useFormState, useFormStatus } from "react-dom";
 import { updatePlan, deletePlan, togglePlan } from "@/app/actions/admin";
 import { money } from "@/lib/format";
 import { SaleFields, type SaleDefaults } from "@/components/admin/SaleFields";
+import { BulletEditor } from "@/components/admin/BulletEditor";
 import {
   PlanCategoryPicker,
   SaunaIncludedField,
@@ -36,6 +37,9 @@ type Plan = {
   requiresPlanIds: string[];
   requiresPlanNames: string[];
   badge: string | null;
+  bullets: { text: string; highlight: boolean }[];
+  automaticBullets: { text: string; highlight: boolean }[];
+  customBullets: boolean;
   credits: number;
   priceCents: number;
   durationDays: number;
@@ -210,6 +214,13 @@ export function PlanRow({
             <SaunaIncludedField defaultPerMonth={plan.saunaPerMonth} />
           </div>
         )}
+        <div className="mt-3">
+          <BulletEditor
+            initial={plan.bullets}
+            automatic={plan.automaticBullets}
+            custom={plan.customBullets}
+          />
+        </div>
         <div className="mt-3">
           <AddOnField
             plans={otherPlans.filter((p) => p.id !== plan.id)}
