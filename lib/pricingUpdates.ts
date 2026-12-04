@@ -201,3 +201,61 @@ export async function createBundlePlans() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: the 5-class pack works for adult AND Mommy & Me classes, at $60
+// ($12 a class — better than $15 singles, never better than a membership for
+// someone who comes weekly). Existing passes gain Mommy & Me too.
+const PACK_FLAG = "packBothDec2026";
+export async function applyPackForBoth() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: PACK_FLAG } })) return;
+    const plans = await prisma.membershipPlan.findMany();
+    const pack = plans.find(
+      (p) => p.category === "CLASS" && p.name.trim().toLowerCase() === "dwell together pass"
+    );
+    const mommy = plans.find(
+      (p) =>
+        p.category === "CLASS" &&
+        p.kind === "UNLIMITED" &&
+        !p.requiresPlanIds &&
+        /mommy/i.test(p.name) &&
+        /unlimited/i.test(p.name)
+    );
+    const mommySingle = plans.find(
+      (p) => p.category === "CLASS" && p.name.trim().toLowerCase() === "mommy & me class"
+    );
+    if (pack) {
+      await prisma.membershipPlan.update({
+        where: { id: pack.id },
+        data: {
+          priceCents: 6000,
+          restrictedClass: null,
+          description:
+            "5 classes for any adult or Mommy & Me class, plus 1 guest pass. Perfect if you come here and there.",
+        },
+      });
+      // Wherever Mommy & Me is booked, the pass now works too.
+      const likeIds = [mommy?.id, mommySingle?.id].filter((x): x is string => Boolean(x));
+      if (likeIds.length > 0) {
+        const types = await prisma.classType.findMany({
+          where: { allowedPlanIds: { not: null } },
+          select: { id: true, allowedPlanIds: true },
+        });
+        for (const t of types) {
+          const ids = (t.allowedPlanIds ?? "").split(",").filter(Boolean);
+          if (likeIds.some((id) => ids.includes(id)) && !ids.includes(pack.id)) {
+            await prisma.classType.update({
+              where: { id: t.id },
+              data: { allowedPlanIds: [...ids, pack.id].join(",") },
+            });
+          }
+        }
+      }
+    }
+    await prisma.appSetting.create({
+      data: { key: PACK_FLAG, value: JSON.stringify({ at: new Date().toISOString(), pack: Boolean(pack) }) },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}
