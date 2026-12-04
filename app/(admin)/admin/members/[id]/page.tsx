@@ -1,3 +1,5 @@
+import { MergeAccounts } from "@/components/admin/MergeAccounts";
+import { toE164, formatPhone } from "@/lib/phone";
 import { stripeMonthlyRate } from "@/lib/stripeRate";
 import { MembershipPriceEditor } from "@/components/admin/MembershipPriceEditor";
 import Link from "next/link";
@@ -63,6 +65,14 @@ export default async function MemberDetailPage({
   ]);
 
   if (!member || member.role !== "MEMBER") notFound();
+
+  // For "Duplicate accounts": every other member, and this member's phone.
+  const otherMembers = await prisma.user.findMany({
+    where: { role: "MEMBER", id: { not: member.id } },
+    select: { id: true, firstName: true, lastName: true, email: true, phone: true },
+    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+  });
+  const myPhone = toE164(member.phone);
 
   // Older subscriptions (from before rates were recorded): read the amount
   // Stripe actually charges them and save it, so their real price shows here.
@@ -282,6 +292,37 @@ export default async function MemberDetailPage({
           <div className="card p-4">
             <ResetMemberPassword userId={member.id} />
           </div>
+
+          <h2 className="mb-3 mt-6 font-semibold">Duplicate accounts</h2>
+          <MergeAccounts
+            keep={{
+              id: member.id,
+              name: `${member.firstName} ${member.lastName}`,
+              email: member.email,
+            }}
+            suggestions={otherMembers
+              .filter((o) => {
+                const samePhone = myPhone && toE164(o.phone) === myPhone;
+                const sameName =
+                  `${o.firstName} ${o.lastName}`.trim().toLowerCase() ===
+                  `${member.firstName} ${member.lastName}`.trim().toLowerCase();
+                return samePhone || sameName;
+              })
+              .map((o) => ({
+                id: o.id,
+                name: `${o.firstName} ${o.lastName}`,
+                email: o.email,
+                phone: o.phone ? formatPhone(o.phone) : null,
+                reason:
+                  myPhone && toE164(o.phone) === myPhone ? "same phone" : "same name",
+              }))}
+            members={otherMembers.map((o) => ({
+              id: o.id,
+              name: `${o.firstName} ${o.lastName}`,
+              email: o.email,
+              phone: o.phone ? formatPhone(o.phone) : null,
+            }))}
+          />
         </div>
 
         <div>

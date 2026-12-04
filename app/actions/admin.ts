@@ -9,6 +9,7 @@ import { getCurrentUser, isStaff, hashPassword } from "@/lib/auth";
 import { grantMembership } from "@/lib/membership";
 import { stripe, stripeEnabled } from "@/lib/stripe";
 import { stripeMonthlyRate } from "@/lib/stripeRate";
+import { findExistingAccount, mergeAccounts } from "@/lib/accounts";
 import { capacityLimited, dayLabel, timeLabel, money } from "@/lib/format";
 import { bookClass, cancelGuestBooking, staffCancelBooking } from "@/lib/booking";
 import { fireAutomation } from "@/lib/automations";
@@ -618,8 +619,18 @@ export async function createMember(_prev: unknown, formData: FormData) {
   if (password.length < 6)
     return { error: "Temporary password must be at least 6 characters." };
 
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) return { error: "A member with that email already exists." };
+  const existing = await findExistingAccount({ email, phone });
+  if (existing?.by === "email")
+    return {
+      error: `${existing.user.firstName} ${existing.user.lastName} already has an account with that email.`,
+      existingId: existing.user.id,
+    };
+  if (existing?.by === "phone" && formData.get("allowSharedPhone") !== "on")
+    return {
+      error: `${existing.user.firstName} ${existing.user.lastName} (${existing.user.email}) already has an account with that phone number. If this is a different person who shares the number, tick "They share a phone number" and add again.`,
+      existingId: existing.user.id,
+      phoneMatch: true,
+    };
 
   await prisma.user.create({
     data: {
@@ -1141,3 +1152,28 @@ export async function setMembershipPrice(input: {
 const shortDateStr = (d: Date) =>
   d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
+
+// Merge a duplicate member account into the one being kept.
+export async function mergeMemberAccounts(keepId: string, mergeId: string) {
+  await requireStaff();
+  try {
+    const res = await mergeAccounts(keepId, mergeId);
+    revalidatePath("/admin/members");
+    revalidatePath(`/admin/members/${keepId}`);
+    return { ok: true as const, ...res };
+  } catch (e: any) {
+    return { ok: false as const, error: e?.message ?? "Couldn't merge these accounts." };
+  }
+}
+
+// What a merge would move (shown before confirming).
+export async function previewMemberMerge(mergeId: string) {
+  await requireStaff();
+  const { mergePreview } = await import("@/lib/accounts");
+  const user = await prisma.user.findUnique({
+    where: { id: mergeId },
+    select: { firstName: true, lastName: true, email: true, phone: true },
+  });
+  if (!user) return { ok: false as const, error: "Account not found." };
+  return { ok: true as const, user, counts: await mergePreview(mergeId) };
+}

@@ -11,6 +11,7 @@ import {
   isValidGiftPageToken,
 } from "@/lib/giftCodes";
 import { buildGiftLabel, giftPhrase } from "@/lib/giftTypes";
+import { findExistingAccount } from "@/lib/accounts";
 
 async function requireStaff() {
   const user = await getCurrentUser();
@@ -189,7 +190,9 @@ export async function createAccountFromGift(id: string) {
     return { ok: false as const, error: "This code hasn't been redeemed yet." };
 
   const email = g.email.toLowerCase();
-  let member = await prisma.user.findUnique({ where: { email } });
+  // Link an existing account (same email or same phone) instead of duplicating.
+  const found = await findExistingAccount({ email, phone: g.phone });
+  let member = found ? await prisma.user.findUnique({ where: { id: found.user.id } }) : null;
   let created = false;
   if (!member) {
     member = await prisma.user.create({

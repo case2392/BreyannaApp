@@ -29,7 +29,7 @@ export function AddMemberForm() {
       if (res?.ok) setDone(true);
       return res;
     },
-    {} as { error?: string; ok?: boolean }
+    {} as { error?: string; ok?: boolean; existingId?: string; phoneMatch?: boolean }
   );
 
   if (!open) {
@@ -66,9 +66,17 @@ export function AddMemberForm() {
       ) : (
         <form action={action} className="space-y-3">
           {state?.error && (
-            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
               {state.error}
-            </p>
+              {state.existingId && (
+                <a
+                  href={`/admin/members/${state.existingId}`}
+                  className="ml-1 font-semibold underline"
+                >
+                  Open their account →
+                </a>
+              )}
+            </div>
           )}
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -87,6 +95,12 @@ export function AddMemberForm() {
           <div>
             <label className="label">Phone (optional)</label>
             <input name="phone" type="tel" className="input" />
+            {state?.phoneMatch && (
+              <label className="mt-1.5 flex items-center gap-2 text-xs text-ink-700">
+                <input type="checkbox" name="allowSharedPhone" />
+                They share a phone number with that member — add anyway
+              </label>
+            )}
           </div>
           <div>
             <label className="label">Temporary password</label>

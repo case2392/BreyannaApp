@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { randomBytes, createHash } from "crypto";
 import { prisma } from "@/lib/db";
+import { findExistingAccount, maskEmail } from "@/lib/accounts";
 import {
   hashPassword,
   verifyPassword,
@@ -51,8 +52,23 @@ export async function register(_prev: unknown, formData: FormData) {
     return { error: "Password must be at least 6 characters." };
   }
 
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) return { error: "An account with that email already exists." };
+  // Already have an account (same email or same phone number)? Point them to
+  // it instead of creating a duplicate.
+  const existing = await findExistingAccount({ email, phone });
+  if (existing) {
+    return {
+      error:
+        existing.by === "email"
+          ? "You already have an account with this email."
+          : `This phone number is already on an account (${maskEmail(existing.user.email)}).`,
+      existingAccount: {
+        by: existing.by,
+        maskedEmail: maskEmail(existing.user.email),
+        // Only reveal the full address when they typed it themselves.
+        email: existing.by === "email" ? existing.user.email : null,
+      },
+    };
+  }
 
   const user = await prisma.user.create({
     data: {

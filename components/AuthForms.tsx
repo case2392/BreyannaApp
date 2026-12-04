@@ -153,11 +153,40 @@ export function ResetPasswordForm({ token }: { token: string }) {
 export function RegisterForm({ next }: { next?: string }) {
   const [state, action] = useFormState(register, { error: undefined } as {
     error?: string;
+    existingAccount?: { by: "email" | "phone"; maskedEmail: string; email: string | null };
   });
+  const existing = state?.existingAccount;
   return (
     <form action={action} className="space-y-4">
       {next && <input type="hidden" name="next" value={next} />}
-      <ErrorBox message={state?.error} />
+      {existing ? (
+        <div role="alert" className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-ink-800">
+          <p className="font-semibold">Welcome back — you already have an account! 🤍</p>
+          <p className="mt-1">
+            {existing.by === "email"
+              ? "There's already an account with this email."
+              : `This phone number is already on the account ${existing.maskedEmail}.`}{" "}
+            Please log in to it so your plans and bookings stay together.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link
+              href={`/login${next ? `?next=${encodeURIComponent(next)}` : ""}`}
+              className="btn-primary text-sm"
+            >
+              Log in
+            </Link>
+            <Link href="/forgot-password" className="btn-secondary text-sm">
+              Reset my password
+            </Link>
+          </div>
+          <p className="mt-2 text-xs text-ink-500">
+            Share this phone number with someone else, or need help? Just contact
+            the studio and we&apos;ll sort it out.
+          </p>
+        </div>
+      ) : (
+        <ErrorBox message={state?.error} />
+      )}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="label" htmlFor="firstName">
