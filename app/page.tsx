@@ -51,7 +51,10 @@ export default async function LandingPage() {
   await applySaunaIncludedDefaults();
   const [classTypes, plans, upcoming] = await Promise.all([
     prisma.classType.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
-    prisma.membershipPlan.findMany({ where: { active: true }, orderBy: { priceCents: "asc" } }),
+    prisma.membershipPlan.findMany({
+      where: { active: true, requiresPlanIds: null },
+      orderBy: { priceCents: "asc" },
+    }),
     prisma.classSession.findMany({
       where: { cancelled: false, registrationClosed: false, isPrivate: false, classType: { active: true }, startsAt: { gt: now, lt: weekEnd } },
       orderBy: { startsAt: "asc" },

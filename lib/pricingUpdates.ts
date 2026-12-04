@@ -76,3 +76,21 @@ export async function applySinglesCombined() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: Pioneer is no longer sold to new members. Current Pioneers keep
+// it — same price, same perks (hidden plans keep working for them).
+const PIONEER_FLAG = "pioneerHiddenDec2026";
+export async function hidePioneerForNew() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: PIONEER_FLAG } })) return;
+    const res = await prisma.membershipPlan.updateMany({
+      where: { name: { equals: "Pioneer", mode: "insensitive" }, category: "CLASS" },
+      data: { active: false },
+    });
+    await prisma.appSetting.create({
+      data: { key: PIONEER_FLAG, value: JSON.stringify({ at: new Date().toISOString(), hidden: res.count }) },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}

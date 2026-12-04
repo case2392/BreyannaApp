@@ -9,6 +9,7 @@ import { grantMembership } from "@/lib/membership";
 import { activeSale } from "@/lib/sale";
 import { salePricing } from "@/lib/saleCheckout";
 import { markOfferUsed, usableOffer } from "@/lib/offers";
+import { notifyStudio } from "@/lib/notify";
 
 function siteOrigin(): string {
   if (process.env.NEXT_PUBLIC_BASE_URL) return process.env.NEXT_PUBLIC_BASE_URL;
@@ -67,6 +68,15 @@ export async function startCheckout(planId: string, returnTo?: string, offerId?:
 
   const plan = await prisma.membershipPlan.findUnique({ where: { id: planId } });
   if (!plan || (!plan.active && !offer)) return { ok: false, error: "Plan not available." };
+  // Add-ons: only for members who hold one of the plans it adds on to.
+  const needs = (plan.requiresPlanIds ?? "").split(",").filter(Boolean);
+  if (needs.length > 0 && !offer) {
+    const has = await prisma.membership.count({
+      where: { userId: user.id, status: "ACTIVE", expiresAt: { gt: new Date() }, planId: { in: needs } },
+    });
+    if (!has)
+      return { ok: false, error: "This add-on is for members with a qualifying membership." };
+  }
 
   // A member's special price replaces any sale.
   const sale = offer ? null : activeSale(plan);
@@ -145,17 +155,30 @@ export async function openBillingPortal() {
 }
 
 // Cancel a membership immediately (and its Stripe subscription, if any).
-export async function cancelMembership(membershipId: string) {
+const fmtDay = (d: Date) =>
+  d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
+// A member cancels a plan, always with a reason; the studio is notified.
+// Monthly memberships run to the end of the month they've paid for (no
+// more charges); packs and others end right away.
+export async function cancelMembership(membershipId: string, reason?: string) {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Please sign in." };
+  const why = reason?.trim().slice(0, 300) || "";
+  if (!why) return { ok: false, error: "Please tell us why you're cancelling." };
 
-  const m = await prisma.membership.findUnique({ where: { id: membershipId } });
+  const m = await prisma.membership.findUnique({
+    where: { id: membershipId },
+    include: { plan: true },
+  });
   if (!m || m.userId !== user.id)
     return { ok: false, error: "Membership not found." };
 
+  const monthly = m.plan.kind === "UNLIMITED" && Boolean(m.stripeSubscriptionId);
   if (m.stripeSubscriptionId && stripeEnabled()) {
     try {
-      await stripe!.subscriptions.cancel(m.stripeSubscriptionId);
+      // End at the close of the paid month rather than cutting access now.
+      await stripe!.subscriptions.update(m.stripeSubscriptionId, { cancel_at_period_end: true });
     } catch {
       // Already cancelled or not found in Stripe — fall through to local update.
     }
@@ -163,10 +186,74 @@ export async function cancelMembership(membershipId: string) {
 
   await prisma.membership.update({
     where: { id: m.id },
-    data: { status: "CANCELLED", autoRenew: false },
+    data: {
+      autoRenew: false,
+      cancelReason: why,
+      cancelRequestedAt: new Date(),
+      // Monthly: keeps access until it runs out. Others end now.
+      ...(monthly ? {} : { status: "CANCELLED" }),
+    },
   });
+
+  await notifyStudio(
+    `Cancellation: ${user.firstName} ${user.lastName} — ${m.plan.name}`,
+    `${user.firstName} ${user.lastName} (${user.email}) cancelled their ${m.plan.name}.` +
+      (monthly ? ` They keep access until ${fmtDay(m.expiresAt)} and won't be charged again.` : "") +
+      `\n\nReason: ${why}\n\nSee their profile in the CRM to reach out.`
+  );
 
   revalidatePath("/memberships");
   revalidatePath("/schedule");
   return { ok: true };
+}
+
+// A member pauses a monthly membership for 1–3 months, with a reason. The
+// pause starts when their paid month ends: no charges and no access until it
+// resumes on its own. The studio is notified.
+export async function pauseMembership(membershipId: string, months: number, reason?: string) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Please sign in." };
+  const why = reason?.trim().slice(0, 300) || "";
+  if (!why) return { ok: false, error: "Please tell us why you're pausing." };
+  const n = Math.round(months);
+  if (![1, 2, 3].includes(n)) return { ok: false, error: "Choose 1, 2 or 3 months." };
+
+  const m = await prisma.membership.findUnique({
+    where: { id: membershipId },
+    include: { plan: true },
+  });
+  if (!m || m.userId !== user.id) return { ok: false, error: "Membership not found." };
+  if (m.plan.kind !== "UNLIMITED" || m.status !== "ACTIVE")
+    return { ok: false, error: "Only an active monthly membership can be paused." };
+  if (m.pausedUntil && m.pausedUntil > new Date())
+    return { ok: false, error: "This membership is already paused." };
+
+  const from = m.expiresAt > new Date() ? m.expiresAt : new Date();
+  const until = new Date(from);
+  until.setMonth(until.getMonth() + n);
+
+  if (m.stripeSubscriptionId && stripeEnabled()) {
+    try {
+      await stripe!.subscriptions.update(m.stripeSubscriptionId, {
+        pause_collection: { behavior: "void", resumes_at: Math.floor(until.getTime() / 1000) },
+      });
+    } catch (e: any) {
+      return { ok: false, error: `We couldn't pause it just now — please try again or contact the studio.` };
+    }
+  }
+
+  await prisma.membership.update({
+    where: { id: m.id },
+    data: { pausedFrom: from, pausedUntil: until, pauseReason: why },
+  });
+
+  await notifyStudio(
+    `Pause: ${user.firstName} ${user.lastName} — ${m.plan.name}`,
+    `${user.firstName} ${user.lastName} (${user.email}) paused their ${m.plan.name} for ${n} month${n === 1 ? "" : "s"}: ` +
+      `from ${fmtDay(from)} until ${fmtDay(until)} (no charges in between; billing resumes on its own).` +
+      `\n\nReason: ${why}`
+  );
+
+  revalidatePath("/memberships");
+  return { ok: true, from: fmtDay(from), until: fmtDay(until) };
 }

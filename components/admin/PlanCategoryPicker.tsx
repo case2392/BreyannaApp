@@ -183,3 +183,48 @@ export function BonusClassesField({
     </fieldset>
   );
 }
+
+// Add-on plans: only members who hold one of the ticked plans can see and
+// buy this one (e.g. "Mommy & Me add-on" for Founding members).
+export function AddOnField({
+  plans,
+  defaultIds = [],
+}: {
+  plans: { id: string; name: string }[];
+  defaultIds?: string[];
+}) {
+  const [on, setOn] = useState(defaultIds.length > 0);
+  const [ids, setIds] = useState<string[]>(defaultIds);
+  return (
+    <fieldset className="rounded-xl border border-ink-200 p-3">
+      <legend className="px-1 text-sm font-medium text-ink-800">Add-on</legend>
+      <label className="flex items-start gap-2 text-sm text-ink-700">
+        <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} className="mt-0.5" />
+        <span>
+          This is an add-on — only members who already have one of these plans can buy it
+          <span className="block text-xs text-ink-500">
+            e.g. “Mommy &amp; Me add-on” for Founding members. Everyone else never sees it.
+          </span>
+        </span>
+      </label>
+      {on && (
+        <div className="mt-2 grid gap-1 sm:grid-cols-2">
+          {plans.map((p) => (
+            <label key={p.id} className="flex items-center gap-2 text-sm text-ink-700">
+              <input
+                type="checkbox"
+                name="requiresPlanIds"
+                value={p.id}
+                checked={ids.includes(p.id)}
+                onChange={(e) =>
+                  setIds((cur) => (e.target.checked ? [...cur, p.id] : cur.filter((x) => x !== p.id)))
+                }
+              />
+              {p.name}
+            </label>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  );
+}

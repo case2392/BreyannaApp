@@ -10,6 +10,7 @@ import {
   PlanCategoryPicker,
   SaunaIncludedField,
   BonusClassesField,
+  AddOnField,
   kindOptions,
 } from "@/components/admin/PlanCategoryPicker";
 import {
@@ -32,6 +33,8 @@ type Plan = {
   saunaPerMonth: number;
   bonusClassesPerMonth: number;
   bonusClassTypeIds: string[];
+  requiresPlanIds: string[];
+  requiresPlanNames: string[];
   credits: number;
   priceCents: number;
   durationDays: number;
@@ -57,10 +60,12 @@ export function PlanRow({
   plan,
   classTypes = [],
   bonusClassTypes = [],
+  otherPlans = [],
 }: {
   plan: Plan;
   classTypes?: ClassAccessOpt[];
   bonusClassTypes?: { id: string; name: string }[];
+  otherPlans?: { id: string; name: string }[];
 }) {
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState(plan.kind);
@@ -194,6 +199,12 @@ export function PlanRow({
             <SaunaIncludedField defaultPerMonth={plan.saunaPerMonth} />
           </div>
         )}
+        <div className="mt-3">
+          <AddOnField
+            plans={otherPlans.filter((p) => p.id !== plan.id)}
+            defaultIds={plan.requiresPlanIds}
+          />
+        </div>
         {!sauna && bonusClassTypes.length > 0 && (
           <div className="mt-3">
             <BonusClassesField
@@ -251,6 +262,9 @@ export function PlanRow({
             ? "renews monthly"
             : `${plan.credits} ${plan.category === "SAUNA" ? "session" : "credit"}${plan.credits === 1 ? "" : "s"} · never expires`}
           {plan.restrictedClass ? ` · ${plan.restrictedClass} classes only` : ""}
+          {plan.requiresPlanNames.length > 0
+            ? ` · add-on for ${plan.requiresPlanNames.join(" / ")}`
+            : ""}
           {plan.bonusClassesPerMonth > 0
             ? ` · +${plan.bonusClassesPerMonth} bonus class${plan.bonusClassesPerMonth === 1 ? "" : "es"}/mo`
             : ""}

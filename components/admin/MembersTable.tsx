@@ -10,6 +10,7 @@ export type MemberRow = {
   firstName: string;
   lastName: string;
   email: string;
+  otherEmails?: string[];
   phone: string | null;
   plans: string[]; // active plan names
   pastDue: boolean;
@@ -59,7 +60,7 @@ export function MembersTable({ members }: { members: MemberRow[] }) {
       // A phone search: 3+ digits anywhere in their number.
       if (qDigits.length >= 3 && words.every((w) => /^[\d()+.\-]+$/.test(w)))
         return digits(m.phone ?? "").includes(qDigits);
-      const hay = `${m.firstName} ${m.lastName} ${m.email} ${m.phone ?? ""} ${m.plans.join(" ")}`.toLowerCase();
+      const hay = `${m.firstName} ${m.lastName} ${m.email} ${(m.otherEmails ?? []).join(" ")} ${m.phone ?? ""} ${m.plans.join(" ")}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
   }, [members, q, plan]);
@@ -181,6 +182,9 @@ export function MembersTable({ members }: { members: MemberRow[] }) {
                     {m.firstName} {m.lastName}
                   </Link>
                   <div className="text-xs text-ink-500">{m.email}</div>
+                  {(m.otherEmails ?? []).length > 0 && (
+                    <div className="text-xs text-ink-400">also {m.otherEmails!.join(", ")}</div>
+                  )}
                   {m.phone && <div className="text-xs text-ink-500">{formatPhone(m.phone)}</div>}
                   {/* Plans on small screens (the column is hidden). */}
                   {m.plans.length > 0 && (

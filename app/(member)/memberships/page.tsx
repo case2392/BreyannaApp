@@ -42,7 +42,12 @@ export default async function MembershipsPage({
   await applySaunaIncludedDefaults();
   const [mine, plans, pastDue] = await Promise.all([
     prisma.membership.findMany({
-      where: { userId: user.id, status: "ACTIVE", expiresAt: { gt: realNow } },
+      // Active plans, plus paused ones (so members can see when they resume).
+      where: {
+        userId: user.id,
+        status: "ACTIVE",
+        OR: [{ expiresAt: { gt: realNow } }, { pausedUntil: { gt: realNow } }],
+      },
       include: { plan: true },
       orderBy: { expiresAt: "asc" },
     }),
@@ -57,13 +62,22 @@ export default async function MembershipsPage({
   ]);
 
   const hasSubscription = mine.some((m) => m.autoRenew);
+  // Add-ons (e.g. Mommy & Me for Founding members) only show to members who
+  // hold a plan they add on to; regular plans show to everyone.
+  const myPlanIds = new Set(mine.filter((m) => m.expiresAt > realNow).map((m) => m.planId));
+  const needsOf = (p: { requiresPlanIds: string | null }) =>
+    (p.requiresPlanIds ?? "").split(",").filter(Boolean);
+  const addOns = plans.filter(
+    (p) => needsOf(p).length > 0 && needsOf(p).some((id) => myPlanIds.has(id))
+  );
+  const regularPlans = plans.filter((p) => needsOf(p).length === 0);
   // Private special prices for this member.
   const offers = await openOffersFor(user.id);
   const offerLinkMissing =
     Boolean(searchParams.offer) && !offers.some((o) => o.id === searchParams.offer);
   // Sale comparisons use the studio's clock (sale dates are studio dates).
   const now = studioNow();
-  const saleOn = soonestSaleEnd(plans, now);
+  const saleOn = soonestSaleEnd(plans.filter((p) => !p.requiresPlanIds), now);
   const activePlanIds = new Set(mine.map((m) => m.plan.id));
 
   return (
@@ -265,11 +279,62 @@ export default async function MembershipsPage({
                     </div>
                   );
                 })()}
-                {m.source === "PURCHASE" && (
-                  <div className="mt-3 flex justify-end border-t border-ink-100 pt-3">
-                    <CancelPlanButton membershipId={m.id} />
+                {m.pausedUntil && m.pausedUntil > realNow ? (
+                  <div className="mt-3 rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800">
+                    ⏸ Paused{" "}
+                    {m.pausedFrom && m.pausedFrom > realNow ? `from ${shortDate(m.pausedFrom)} ` : ""}
+                    until <b>{shortDate(m.pausedUntil)}</b> — no charges while paused, and it
+                    starts again on its own. Want to come back sooner? Just contact us.
                   </div>
+                ) : m.cancelRequestedAt && !m.autoRenew && m.plan.kind === "UNLIMITED" ? (
+                  <div className="mt-3 rounded-lg bg-ink-100 px-3 py-2 text-xs text-ink-700">
+                    Cancelled — you keep access until <b>{shortDate(m.expiresAt)}</b>. We&apos;ll
+                    miss you! 🤍
+                  </div>
+                ) : (
+                  m.source === "PURCHASE" && (
+                    <div className="mt-3 flex justify-end border-t border-ink-100 pt-3">
+                      <CancelPlanButton
+                        membershipId={m.id}
+                        monthly={m.plan.kind === "UNLIMITED" && m.autoRenew}
+                        paidThrough={shortDate(m.expiresAt)}
+                      />
+                    </div>
+                  )
                 )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {addOns.length > 0 && (
+        <section className="mb-8">
+          <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-ink-500">
+            Add to your membership
+          </h2>
+          <p className="mb-3 text-xs text-ink-500 sm:text-sm">
+            Extras just for members on your plan.
+          </p>
+          <div className="grid grid-cols-2 gap-3 pt-1 sm:gap-4 lg:grid-cols-3">
+            {addOns.map((p) => (
+              <div key={p.id} className={`flex ${addOns.length === 1 ? "col-span-2 sm:col-span-1" : ""}`}>
+                <PlanCard
+                  plan={p}
+                  now={now}
+                  action={
+                    activePlanIds.has(p.id) && p.kind === "UNLIMITED" ? (
+                      <button
+                        disabled
+                        className="w-full cursor-not-allowed rounded-full bg-ink-100 px-3 py-2 text-xs font-semibold text-ink-500 sm:text-sm"
+                      >
+                        ✓ Added
+                      </button>
+                    ) : (
+                      <BuyButton planId={p.id} label="Add to my membership" />
+                    )
+                  }
+                />
               </div>
             ))}
           </div>
@@ -288,7 +353,7 @@ export default async function MembershipsPage({
           </div>
         )}
         <div className="space-y-8">
-          {groupPlans(plans).map((g) => (
+          {groupPlans(regularPlans).map((g) => (
             <div key={g.kind}>
               <div className="mb-3 mt-3">
                 <h3 className="text-lg font-semibold">{g.title}</h3>

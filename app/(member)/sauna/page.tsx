@@ -51,7 +51,7 @@ export default async function SaunaPage({
     saunaMemberships(user.id),
     upcomingSaunaBookings(user.id),
     prisma.membershipPlan.findMany({
-      where: { active: true, category: "SAUNA" },
+      where: { active: true, category: "SAUNA", requiresPlanIds: null },
       orderBy: { priceCents: "asc" },
     }),
     saunaAvailability(s, user.id),

@@ -14,6 +14,17 @@ export function maskEmail(email: string): string {
   return `${name.slice(0, Math.min(2, name.length))}•••@${domain}`;
 }
 
+// The account for an email address — its main email or one of its other
+// emails (kept from a merged duplicate).
+export async function findUserByAnyEmail(email: string) {
+  const e = email.trim().toLowerCase();
+  if (!e) return null;
+  const main = await prisma.user.findFirst({ where: { email: { equals: e, mode: "insensitive" } } });
+  if (main) return main;
+  const other = await prisma.userEmail.findUnique({ where: { email: e }, include: { user: true } });
+  return other?.user ?? null;
+}
+
 // An existing account with this email (any capitalisation) or the same phone
 // number (however it was typed).
 export async function findExistingAccount(input: {
@@ -32,6 +43,11 @@ export async function findExistingAccount(input: {
       select,
     });
     if (u) return { user: u, by: "email" };
+    const other = await prisma.userEmail.findUnique({
+      where: { email: email.toLowerCase() },
+      include: { user: { select } },
+    });
+    if (other && other.user.id !== input.excludeId) return { user: other.user, by: "email" };
   }
   const e164 = toE164(input.phone);
   if (e164) {
@@ -160,6 +176,9 @@ export async function mergeAccounts(keepId: string, mergeId: string) {
     await tx.eventOrder.updateMany({ where: { buyerUserId: mergeId }, data: { buyerUserId: keepId } });
     await tx.giftCode.updateMany({ where: { memberId: mergeId }, data: { memberId: keepId } });
     await tx.memberOffer.updateMany({ where: { userId: mergeId }, data: { userId: keepId } });
+    // Keep every email address: the duplicate's emails stay on this account
+    // (they can still sign in with them) until the right one is confirmed.
+    await tx.userEmail.updateMany({ where: { userId: mergeId }, data: { userId: keepId } });
     await tx.passwordResetToken.deleteMany({ where: { userId: mergeId } });
     if (dup.instructor && !keep.instructor) {
       await tx.instructor.update({ where: { id: dup.instructor.id }, data: { userId: keepId } });
@@ -192,6 +211,13 @@ export async function mergeAccounts(keepId: string, mergeId: string) {
       },
     });
     await tx.user.delete({ where: { id: mergeId } });
+    if (dup.email.toLowerCase() !== keep.email.toLowerCase()) {
+      await tx.userEmail.upsert({
+        where: { email: dup.email.toLowerCase() },
+        create: { userId: keepId, email: dup.email.toLowerCase() },
+        update: { userId: keepId },
+      });
+    }
   });
 
   return { keptEmail: keep.email, mergedEmail: dup.email };

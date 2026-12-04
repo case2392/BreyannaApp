@@ -22,6 +22,7 @@ export default async function MembersPage() {
         include: { plan: true },
       },
       _count: { select: { bookings: true } },
+      otherEmails: { select: { email: true } },
     },
   });
 
@@ -33,6 +34,7 @@ export default async function MembersPage() {
       firstName: m.firstName,
       lastName: m.lastName,
       email: m.email,
+      otherEmails: m.otherEmails.map((e) => e.email),
       phone: m.phone,
       plans: Array.from(new Set(active.map((mm) => mm.plan.name))),
       pastDue: m.memberships.some((mm) => mm.status === "PAST_DUE"),

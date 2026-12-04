@@ -42,6 +42,9 @@ model User {
   guestBookings GuestBooking[]
   saunaBookings SaunaBooking[]
   offers        MemberOffer[]
+  // Other email addresses on this account (e.g. from a merged duplicate).
+  // They can sign in and reset their password with any of them.
+  otherEmails   UserEmail[]
   // When the member agreed to the sauna safety guidelines (asked once).
   saunaWaiverAt DateTime?
   // Classes this user teaches (when they are an instructor)
@@ -163,6 +166,9 @@ model MembershipPlan {
   // bonusClassTypeIds = comma-separated class type ids the bonus can be used on.
   bonusClassesPerMonth Int @default(0)
   bonusClassTypeIds    String?
+  // Add-on plans: only members holding one of these plans (comma-separated
+  // plan ids) can see and buy it, e.g. "Mommy & Me add-on" for Founding.
+  requiresPlanIds      String?
   // Optional sale: shown as the sale price with the regular price crossed out,
   // and charged at checkout, from saleStartsAt (blank = now) until saleEndsAt
   // (studio wall-clock times). Null salePriceCents = no sale.
@@ -179,6 +185,18 @@ model MembershipPlan {
 
   memberships Membership[]
   offers      MemberOffer[]
+}
+
+// An extra email address on a member's account (kept after merging
+// duplicates until the right one is confirmed). Stored lowercase.
+model UserEmail {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 // A private special price for one member on one plan (any plan, even one
@@ -230,6 +248,13 @@ model Membership {
   // Auto-renewing subscriptions (Stripe). One-time packs leave these null/false.
   autoRenew            Boolean @default(false)
   stripeSubscriptionId String? @unique
+  // Member-requested cancel / pause, always with a reason.
+  cancelReason      String?
+  cancelRequestedAt DateTime?
+  pauseReason       String?
+  // Paused (monthly plans): no billing and no access between these dates.
+  pausedFrom        DateTime?
+  pausedUntil       DateTime?
   // The Stripe checkout that created it — so a purchase is only ever granted
   // once, however many times it's confirmed (webhook + return from Stripe).
   stripeCheckoutId     String? @unique
@@ -301,6 +326,8 @@ model Booking {
   staffNote    String?
   // Why staff removed this member from the roster (optional note).
   cancelReason String?
+  // Why the member cancelled (they're asked when cancelling).
+  memberCancelReason String?
   // Position used to order the waitlist
   createdAt    DateTime @default(now())
 

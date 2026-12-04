@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { book, unbook } from "@/app/actions/member";
+import { ReasonDialog } from "@/components/ReasonDialog";
 
 type Props = {
   sessionId: string;
@@ -31,12 +32,16 @@ export function BookButton({
     });
   }
 
-  function doCancel() {
+  const [asking, setAsking] = useState(false);
+
+  // Leaving a waitlist needs no reason; cancelling a booked spot does.
+  function doCancel(reason?: string) {
     if (!bookingId) return;
     setError(null);
     startTransition(async () => {
-      const res = await unbook(bookingId);
+      const res = await unbook(bookingId, reason);
       if (!res.ok) setError(res.error ?? "Something went wrong.");
+      else setAsking(false);
     });
   }
 
@@ -48,12 +53,24 @@ export function BookButton({
     <div className="flex flex-col items-end gap-1">
       {/* Booked/waitlisted members can still leave, even once booking closes. */}
       {myStatus === "BOOKED" && (
-        <button onClick={doCancel} disabled={pending} className="btn-secondary text-xs">
+        <button onClick={() => setAsking(true)} disabled={pending} className="btn-secondary text-xs">
           {pending ? "…" : "Cancel"}
         </button>
       )}
+      {asking && (
+        <ReasonDialog
+          title="Cancel this class?"
+          intro="Your spot will open up for someone else, and any credit you used comes back to you."
+          reasons={["I'm sick", "Schedule conflict", "Family / kids", "Travel", "Other"]}
+          confirmLabel="Cancel my spot"
+          pending={pending}
+          error={error}
+          onConfirm={(reason) => doCancel(reason)}
+          onClose={() => setAsking(false)}
+        />
+      )}
       {myStatus === "WAITLISTED" && (
-        <button onClick={doCancel} disabled={pending} className="btn-secondary text-xs">
+        <button onClick={() => doCancel()} disabled={pending} className="btn-secondary text-xs">
           {pending ? "…" : "Leave waitlist"}
         </button>
       )}

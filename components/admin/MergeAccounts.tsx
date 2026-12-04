@@ -61,7 +61,7 @@ export function MergeAccounts({
       }
       setMsg({
         ok: true,
-        text: `Merged ✓ — everything from ${res.mergedEmail} is now on this account. They sign in with ${res.keptEmail}.`,
+        text: `Merged ✓ — everything from ${res.mergedEmail} is now on this account. Both emails are kept and either can sign in.`,
       });
       setPicked(null);
       setPreview(null);
@@ -142,8 +142,9 @@ export function MergeAccounts({
               {preview.bookings} class booking{preview.bookings === 1 ? "" : "s"},{" "}
               {preview.sauna} sauna session{preview.sauna === 1 ? "" : "s"},{" "}
               {preview.events} event registration{preview.events === 1 ? "" : "s"} and{" "}
-              {preview.guests} guest booking{preview.guests === 1 ? "" : "s"}. They&apos;ll sign
-              in with <b>{keep.email}</b> from now on. This can&apos;t be undone.
+              {preview.guests} guest booking{preview.guests === 1 ? "" : "s"}. Both email
+              addresses stay on the account and either can sign in — <b>{keep.email}</b> stays
+              the main one (change it any time under Email addresses). This can&apos;t be undone.
             </p>
           ) : (
             <p className="mt-1 text-xs text-ink-500">Checking what will move…</p>

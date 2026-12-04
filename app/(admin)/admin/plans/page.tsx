@@ -76,6 +76,7 @@ export default async function PlansPage() {
               key={p.id}
               classTypes={classTypes}
               bonusClassTypes={allClassTypes}
+              otherPlans={plans.map((x) => ({ id: x.id, name: x.name }))}
               plan={{
                 id: p.id,
                 name: p.name,
@@ -85,6 +86,10 @@ export default async function PlansPage() {
                 saunaPerMonth: p.saunaPerMonth,
                 bonusClassesPerMonth: p.bonusClassesPerMonth,
                 bonusClassTypeIds: (p.bonusClassTypeIds ?? "").split(",").filter(Boolean),
+                requiresPlanIds: (p.requiresPlanIds ?? "").split(",").filter(Boolean),
+                requiresPlanNames: plans
+                  .filter((x) => (p.requiresPlanIds ?? "").split(",").includes(x.id))
+                  .map((x) => x.name),
                 credits: p.credits,
                 priceCents: p.priceCents,
                 durationDays: p.durationDays,
@@ -107,7 +112,11 @@ export default async function PlansPage() {
         </div>
 
         <div>
-          <CreatePlanForm classTypes={classTypes} bonusClassTypes={allClassTypes} />
+          <CreatePlanForm
+            classTypes={classTypes}
+            bonusClassTypes={allClassTypes}
+            otherPlans={plans.map((x) => ({ id: x.id, name: x.name }))}
+          />
         </div>
       </div>
     </div>

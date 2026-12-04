@@ -265,9 +265,9 @@ export default async function RosterPage({
                     {b.cancelReason ? "Removed" : "Cancelled"}
                   </span>
                 </div>
-                {b.cancelReason && (
+                {(b.cancelReason || b.memberCancelReason) && (
                   <div className="mt-0.5 text-xs text-ink-500">
-                    Reason: {b.cancelReason}
+                    Reason: {b.cancelReason ?? b.memberCancelReason}
                   </div>
                 )}
               </li>

@@ -5,6 +5,7 @@ import {
   PlanCategoryPicker,
   SaunaIncludedField,
   BonusClassesField,
+  AddOnField,
   kindOptions,
 } from "@/components/admin/PlanCategoryPicker";
 import { useRef, useState } from "react";
@@ -163,9 +164,11 @@ export function CreateRoomForm() {
 export function CreatePlanForm({
   classTypes = [],
   bonusClassTypes = [],
+  otherPlans = [],
 }: {
   classTypes?: ClassAccessOpt[];
   bonusClassTypes?: { id: string; name: string }[];
+  otherPlans?: { id: string; name: string }[];
 }) {
   const ref = useRef<HTMLFormElement>(null);
   const [kind, setKind] = useState("PACK");
@@ -289,6 +292,11 @@ export function CreatePlanForm({
       {!sauna && bonusClassTypes.length > 0 && (
         <div className="mt-4">
           <BonusClassesField classTypes={bonusClassTypes} />
+        </div>
+      )}
+      {otherPlans.length > 0 && (
+        <div className="mt-4">
+          <AddOnField plans={otherPlans} />
         </div>
       )}
       {!sauna && (

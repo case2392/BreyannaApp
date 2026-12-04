@@ -95,11 +95,20 @@ export async function reservePrivateClass(token: string) {
   return result;
 }
 
-export async function unbook(bookingId: string) {
+export async function unbook(bookingId: string, reason?: string) {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Please sign in." };
 
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
+  const why = reason?.trim().slice(0, 300) || "";
+  // Cancelling a booked spot needs a reason (leaving a waitlist doesn't).
+  if (booking?.status === "BOOKED" && !why)
+    return { ok: false, error: "Please tell us why you're cancelling." };
+
   const result = await cancelBooking(user.id, bookingId);
+  if (result.ok && why) {
+    await prisma.booking.update({ where: { id: bookingId }, data: { memberCancelReason: why } });
+  }
 
   // Tell the studio about the cancellation.
   if (result.ok && result.sessionId) {
@@ -110,7 +119,8 @@ export async function unbook(bookingId: string) {
     if (session) {
       await notifyStudio(
         `Cancellation: ${session.classType.name}`,
-        `${user.firstName} ${user.lastName} cancelled ${session.classType.name} on ${dayLabel(session.startsAt)} at ${timeLabel(session.startsAt)}.`
+        `${user.firstName} ${user.lastName} cancelled ${session.classType.name} on ${dayLabel(session.startsAt)} at ${timeLabel(session.startsAt)}.` +
+          (why ? `\n\nReason: ${why}` : "")
       );
     }
   }

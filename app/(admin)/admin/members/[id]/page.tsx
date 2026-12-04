@@ -1,3 +1,4 @@
+import { MemberEmails } from "@/components/admin/MemberEmails";
 import { SpecialOffers } from "@/components/admin/SpecialOffers";
 import { MergeAccounts } from "@/components/admin/MergeAccounts";
 import { toE164, formatPhone } from "@/lib/phone";
@@ -68,13 +69,18 @@ export default async function MemberDetailPage({
   if (!member || member.role !== "MEMBER") notFound();
 
   // Special prices for this member, and every plan (incl. not-for-sale ones).
-  const [offers, allPlans] = await Promise.all([
+  const [offers, allPlans, otherEmails] = await Promise.all([
     prisma.memberOffer.findMany({
       where: { userId: member.id },
       include: { plan: true },
       orderBy: { createdAt: "desc" },
     }),
     prisma.membershipPlan.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
+    prisma.userEmail.findMany({
+      where: { userId: member.id },
+      select: { id: true, email: true },
+      orderBy: { createdAt: "asc" },
+    }),
   ]);
 
   // For "Duplicate accounts": every other member, and this member's phone.
@@ -257,6 +263,19 @@ export default async function MemberDetailPage({
                   <div className="mt-1 text-xs text-ink-500">
                     {validity} · {cost}
                   </div>
+                  {m.pausedUntil && m.pausedUntil > now && (
+                    <div className="mt-2 rounded-lg bg-brand-50 px-2 py-1 text-xs text-brand-800">
+                      ⏸ Paused {m.pausedFrom ? `${shortDate(m.pausedFrom)} ` : ""}– {shortDate(m.pausedUntil)}
+                      {m.pauseReason ? ` · Reason: ${m.pauseReason}` : ""}
+                    </div>
+                  )}
+                  {m.cancelRequestedAt && (
+                    <div className="mt-2 rounded-lg bg-red-50 px-2 py-1 text-xs text-red-800">
+                      Cancelled by member {shortDate(m.cancelRequestedAt)}
+                      {m.plan.kind === "UNLIMITED" && !expired ? ` · access until ${shortDate(m.expiresAt)}` : ""}
+                      {m.cancelReason ? ` · Reason: ${m.cancelReason}` : ""}
+                    </div>
+                  )}
                   {m.status === "ACTIVE" && m.autoRenew && !expired && (
                     <div className="mt-2 inline-flex items-center gap-1 rounded-lg bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700">
                       🔄 Renews {shortDate(m.expiresAt)}
@@ -298,6 +317,9 @@ export default async function MemberDetailPage({
 
           <h2 className="mb-3 mt-6 font-semibold">Studio notes</h2>
           <MemberNotes userId={member.id} initial={member.notes ?? ""} />
+
+          <h2 className="mb-3 mt-6 font-semibold">Email addresses</h2>
+          <MemberEmails userId={member.id} main={member.email} others={otherEmails} />
 
           <h2 className="mb-3 mt-6 font-semibold">Account</h2>
           <div className="card p-4">

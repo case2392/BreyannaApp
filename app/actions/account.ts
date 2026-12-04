@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { findUserByAnyEmail } from "@/lib/accounts";
 import { getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
 
 export async function updateProfile(_prev: unknown, formData: FormData) {
@@ -16,13 +17,23 @@ export async function updateProfile(_prev: unknown, formData: FormData) {
   if (!firstName || !lastName || !email)
     return { error: "First name, last name and email are required." };
 
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const existing = await findUserByAnyEmail(email);
   if (existing && existing.id !== user.id)
     return { error: "That email is already in use by another account." };
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { firstName, lastName, phone: phone || null, email },
+  await prisma.$transaction(async (tx) => {
+    // Choosing one of their other emails makes it the main one; the old main
+    // email is kept as an "other email" so nothing is lost.
+    const wasOther = await tx.userEmail.findUnique({ where: { email } });
+    if (wasOther) {
+      await tx.userEmail.delete({ where: { email } });
+      if (user.email.toLowerCase() !== email)
+        await tx.userEmail.create({ data: { userId: user.id, email: user.email.toLowerCase() } });
+    }
+    await tx.user.update({
+      where: { id: user.id },
+      data: { firstName, lastName, phone: phone || null, email },
+    });
   });
 
   revalidatePath("/account");

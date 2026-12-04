@@ -452,6 +452,12 @@ export async function createPlan(_prev: unknown, formData: FormData) {
         category === "SAUNA" ? 0 : Number(formData.get("guestPasses")) || 0,
       saunaPerMonth: category === "SAUNA" ? 0 : saunaIncluded(formData),
       ...bonusClasses(formData, category),
+      requiresPlanIds:
+        formData
+          .getAll("requiresPlanIds")
+          .map((v) => String(v).trim())
+          .filter(Boolean)
+          .join(",") || null,
       restrictedClass:
         category === "SAUNA"
           ? null
@@ -509,6 +515,12 @@ export async function updatePlan(_prev: unknown, formData: FormData) {
         category === "SAUNA" ? 0 : Number(formData.get("guestPasses")) || 0,
       saunaPerMonth: category === "SAUNA" ? 0 : saunaIncluded(formData),
       ...bonusClasses(formData, category),
+      requiresPlanIds:
+        formData
+          .getAll("requiresPlanIds")
+          .map((v) => String(v).trim())
+          .filter(Boolean)
+          .join(",") || null,
       restrictedClass:
         category === "SAUNA"
           ? null
@@ -919,7 +931,8 @@ export async function syncSubscriptionsFromStripe() {
           data: {
             status: "ACTIVE",
             autoRenew: !sub.cancel_at_period_end,
-            ...(end ? { expiresAt: new Date(end * 1000) } : {}),
+            // While paused, billing periods are skipped — don't extend access.
+            ...(end && !sub.pause_collection ? { expiresAt: new Date(end * 1000) } : {}),
             ...(rate != null ? { customPriceCents: rate } : {}),
           },
         });
@@ -1242,4 +1255,51 @@ export async function cancelMemberOffer(offerId: string) {
   revalidatePath(`/admin/members/${o.userId}`);
   revalidatePath("/memberships");
   return { ok: true };
+}
+
+// ---- A member's email addresses -------------------------------------------
+
+export async function addMemberEmail(userId: string, emailRaw: string) {
+  await requireStaff();
+  const email = emailRaw.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false as const, error: "Enter a valid email." };
+  const { findUserByAnyEmail } = await import("@/lib/accounts");
+  const owner = await findUserByAnyEmail(email);
+  if (owner) {
+    return {
+      ok: false as const,
+      error:
+        owner.id === userId
+          ? "That email is already on this account."
+          : `That email belongs to ${owner.firstName} ${owner.lastName}'s account — merge the accounts instead.`,
+    };
+  }
+  await prisma.userEmail.create({ data: { userId, email } });
+  revalidatePath(`/admin/members/${userId}`);
+  return { ok: true as const };
+}
+
+export async function removeMemberEmail(id: string) {
+  await requireStaff();
+  const e = await prisma.userEmail.findUnique({ where: { id } });
+  if (!e) return { ok: false as const, error: "Not found." };
+  await prisma.userEmail.delete({ where: { id } });
+  revalidatePath(`/admin/members/${e.userId}`);
+  return { ok: true as const };
+}
+
+// Swap: this other email becomes their main (sign-in) email, and the old main
+// email is kept as an other email.
+export async function makeMainEmail(id: string) {
+  await requireStaff();
+  const e = await prisma.userEmail.findUnique({ where: { id }, include: { user: true } });
+  if (!e) return { ok: false as const, error: "Not found." };
+  await prisma.$transaction(async (tx) => {
+    await tx.userEmail.delete({ where: { id } });
+    await tx.user.update({ where: { id: e.userId }, data: { email: e.email } });
+    await tx.userEmail.create({ data: { userId: e.userId, email: e.user.email.toLowerCase() } });
+  });
+  revalidatePath(`/admin/members/${e.userId}`);
+  revalidatePath("/admin/members");
+  return { ok: true as const };
 }

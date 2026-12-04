@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { randomBytes, createHash } from "crypto";
 import { prisma } from "@/lib/db";
-import { findExistingAccount, maskEmail } from "@/lib/accounts";
+import { findExistingAccount, findUserByAnyEmail, maskEmail } from "@/lib/accounts";
 import {
   hashPassword,
   verifyPassword,
@@ -20,7 +20,7 @@ export async function login(_prev: unknown, formData: FormData) {
 
   if (!email || !password) return { error: "Enter your email and password." };
 
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await findUserByAnyEmail(email);
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return { error: "Incorrect email or password." };
   }
@@ -110,7 +110,8 @@ export async function requestPasswordReset(_prev: unknown, formData: FormData) {
   const email = String(formData.get("email") || "").trim().toLowerCase();
   if (!email) return { error: "Please enter your email." };
 
-  const user = await prisma.user.findUnique({ where: { email } });
+  // Any email on their account works; the link goes to the address typed.
+  const user = await findUserByAnyEmail(email);
   if (user) {
     const token = randomBytes(32).toString("hex");
     const tokenHash = createHash("sha256").update(token).digest("hex");

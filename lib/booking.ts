@@ -210,6 +210,28 @@ export async function findBonusMembership(
   return { membership: null, usedUp: eligible[0] ?? null };
 }
 
+// "This class can only be booked with: …" — listing only plans someone can
+// actually buy, plus a nudge if they qualify for an add-on that covers it.
+async function allowedPlansMessage(userId: string, allowedPlanIds: string[]) {
+  const plans = await prisma.membershipPlan.findMany({
+    where: { id: { in: allowedPlanIds }, active: true },
+    select: { name: true, requiresPlanIds: true },
+  });
+  const forSale = plans.filter((p) => !p.requiresPlanIds).map((p) => p.name);
+  const mine = await prisma.membership.findMany({
+    where: { userId, status: "ACTIVE", expiresAt: { gt: new Date() } },
+    select: { planId: true },
+  });
+  const myIds = new Set(mine.map((m) => m.planId));
+  const addOn = plans.find((p) =>
+    (p.requiresPlanIds ?? "").split(",").some((id) => myIds.has(id))
+  );
+  return (
+    (forSale.length ? `This class can be booked with: ${forSale.join(", ")}.` : "This class isn't included in your plan.") +
+    (addOn ? ` Or add the ${addOn.name} from your Plans page.` : "")
+  );
+}
+
 // Book a member into a class (or waitlist them if it is full).
 // Staff booking on a member's behalf can pass opts.staff to book even when
 // registration is closed, and opts.comp to add them without requiring/using credits.
@@ -293,14 +315,7 @@ export async function bookClass(
       return {
         ok: false,
         error: access.allowedPlanIds
-          ? `This class can only be booked with: ${(
-              await prisma.membershipPlan.findMany({
-                where: { id: { in: access.allowedPlanIds } },
-                select: { name: true },
-              })
-            )
-              .map((p) => p.name)
-              .join(", ")}.`
+          ? await allowedPlansMessage(userId, access.allowedPlanIds)
           : access.gated
           ? `This class can only be booked with a ${session.classType.name} membership or pack.`
           : activeCount > 0

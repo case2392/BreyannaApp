@@ -379,9 +379,18 @@ export async function POST(request: Request) {
         if (membership) {
           const active = sub.status === "active" || sub.status === "trialing";
           const pastDue = sub.status === "past_due" || sub.status === "unpaid";
+          const paused = Boolean(sub.pause_collection);
           const end =
             (sub as any).current_period_end ??
             (sub as any).items?.data?.[0]?.current_period_end;
+          // Cancelled from Stripe's billing page (not through our site)?
+          const cancelledInStripe = sub.cancel_at_period_end && !membership.cancelRequestedAt;
+          const details = (sub as any).cancellation_details as
+            | { feedback?: string | null; comment?: string | null }
+            | undefined;
+          const stripeReason =
+            [details?.feedback?.replace(/_/g, " "), details?.comment].filter(Boolean).join(" — ") ||
+            "Cancelled from the billing page (no reason given)";
           await prisma.membership.update({
             where: { id: membership.id },
             data: {
@@ -389,9 +398,21 @@ export async function POST(request: Request) {
               // active recovers the membership; past_due/unpaid pauses it.
               ...(active ? { status: "ACTIVE" } : {}),
               ...(pastDue ? { status: "PAST_DUE" } : {}),
-              ...(active && end ? { expiresAt: new Date(end * 1000) } : {}),
+              // While paused, billing periods are skipped — don't extend access.
+              ...(active && end && !paused ? { expiresAt: new Date(end * 1000) } : {}),
+              ...(cancelledInStripe
+                ? { cancelRequestedAt: new Date(), cancelReason: stripeReason }
+                : {}),
             },
           });
+          if (cancelledInStripe) {
+            const u = await prisma.user.findUnique({ where: { id: membership.userId } });
+            await notifyStudio(
+              `Cancellation: ${u ? `${u.firstName} ${u.lastName}` : "A member"}`,
+              `${u ? `${u.firstName} ${u.lastName} (${u.email})` : "A member"} cancelled their membership from the Stripe billing page.` +
+                `\n\nReason: ${stripeReason}`
+            );
+          }
         }
         break;
       }
@@ -399,10 +420,33 @@ export async function POST(request: Request) {
       // Subscription fully cancelled — stop auto-renew (membership runs out its term).
       case "customer.subscription.deleted": {
         const sub = event.data.object as Stripe.Subscription;
+        const m = await prisma.membership.findUnique({
+          where: { stripeSubscriptionId: sub.id },
+          include: { user: true, plan: true },
+        });
         await prisma.membership.updateMany({
           where: { stripeSubscriptionId: sub.id },
           data: { autoRenew: false },
         });
+        // Ended without the member cancelling on our site (e.g. cancelled in
+        // Stripe, or payments failed for good) — let the studio know.
+        if (m && !m.cancelRequestedAt) {
+          const details = (sub as any).cancellation_details as
+            | { reason?: string | null; feedback?: string | null; comment?: string | null }
+            | undefined;
+          const why =
+            [details?.feedback?.replace(/_/g, " "), details?.comment, details?.reason?.replace(/_/g, " ")]
+              .filter(Boolean)
+              .join(" — ") || "No reason given";
+          await prisma.membership.update({
+            where: { id: m.id },
+            data: { cancelRequestedAt: new Date(), cancelReason: why },
+          });
+          await notifyStudio(
+            `Membership ended: ${m.user.firstName} ${m.user.lastName} — ${m.plan.name}`,
+            `${m.user.firstName} ${m.user.lastName} (${m.user.email})'s ${m.plan.name} subscription ended in Stripe.\n\nReason: ${why}`
+          );
+        }
         break;
       }
     }
