@@ -41,6 +41,7 @@ model User {
   eventRegistrations EventRegistration[]
   guestBookings GuestBooking[]
   saunaBookings SaunaBooking[]
+  offers        MemberOffer[]
   // When the member agreed to the sauna safety guidelines (asked once).
   saunaWaiverAt DateTime?
   // Classes this user teaches (when they are an instructor)
@@ -177,6 +178,28 @@ model MembershipPlan {
   createdAt   DateTime @default(now())
 
   memberships Membership[]
+  offers      MemberOffer[]
+}
+
+// A private special price for one member on one plan (any plan, even one
+// that isn't for sale). Only that member sees it, on their Plans page or via
+// its link. Used once; a monthly plan keeps the price until changed or
+// cancelled.
+model MemberOffer {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId       String
+  plan         MembershipPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  priceCents   Int
+  // Staff-only note: why this member gets it.
+  note         String?
+  expiresAt    DateTime?
+  usedAt       DateTime?
+  membershipId String?
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
 }
 
 // MembershipStatus values: "ACTIVE" | "EXPIRED" | "CANCELLED" | "PAST_DUE"

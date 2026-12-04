@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { prisma } from "@/lib/db";
 import { stripe, STRIPE_WEBHOOK_SECRET } from "@/lib/stripe";
+import { markOfferUsed } from "@/lib/offers";
 import { grantMembership } from "@/lib/membership";
 import { fulfillEventOrder } from "@/app/actions/events";
 import { fulfillClassGift } from "@/app/actions/gift";
@@ -206,11 +207,12 @@ export async function POST(request: Request) {
                   periodEnd = new Date(sub.current_period_end * 1000);
               } catch {}
             }
-            await grantMembership(userId, plan, {
+            const granted = await grantMembership(userId, plan, {
               stripeSubscriptionId: subId,
               pricePaidCents: session.amount_total ?? plan.priceCents,
               periodEnd,
             });
+            await markOfferUsed(session.metadata?.offerId, granted?.id);
           }
         }
         break;

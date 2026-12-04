@@ -3,6 +3,7 @@ import { stripe } from "./stripe";
 import { notifyStudio } from "./notify";
 import { money } from "./format";
 import { stripeMonthlyRate } from "./stripeRate";
+import { markOfferUsed } from "./offers";
 import type { MembershipPlan } from "@prisma/client";
 
 // Grant (or extend) a membership for a user. Shared by the instant-grant
@@ -139,12 +140,16 @@ export async function finalizeCheckoutSession(
         if (sub.current_period_end)
           periodEnd = new Date(sub.current_period_end * 1000);
       } catch {}
-      await grantMembership(userId, plan, { stripeSubscriptionId: subId, pricePaidCents, periodEnd });
+      const granted = await grantMembership(userId, plan, { stripeSubscriptionId: subId, pricePaidCents, periodEnd });
+      await markOfferUsed(session.metadata?.offerId, granted?.id);
     } else {
       const active = await prisma.membership.findFirst({
         where: { userId, planId: plan.id, status: "ACTIVE", expiresAt: { gt: new Date() } },
       });
-      if (!active) await grantMembership(userId, plan, { pricePaidCents });
+      if (!active) {
+        const granted = await grantMembership(userId, plan, { pricePaidCents });
+        await markOfferUsed(session.metadata?.offerId, granted.id);
+      }
     }
     return true;
   } catch {

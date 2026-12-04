@@ -159,6 +159,7 @@ export async function mergeAccounts(keepId: string, mergeId: string) {
     });
     await tx.eventOrder.updateMany({ where: { buyerUserId: mergeId }, data: { buyerUserId: keepId } });
     await tx.giftCode.updateMany({ where: { memberId: mergeId }, data: { memberId: keepId } });
+    await tx.memberOffer.updateMany({ where: { userId: mergeId }, data: { userId: keepId } });
     await tx.passwordResetToken.deleteMany({ where: { userId: mergeId } });
     if (dup.instructor && !keep.instructor) {
       await tx.instructor.update({ where: { id: dup.instructor.id }, data: { userId: keepId } });

@@ -8,12 +8,12 @@ export default async function LoginPage({
 }: {
   searchParams: { next?: string };
 }) {
-  const user = await getCurrentUser();
-  if (user) redirect(user.role === "MEMBER" ? "/schedule" : "/admin");
   const next =
-    searchParams.next && searchParams.next.startsWith("/")
+    searchParams.next && searchParams.next.startsWith("/") && !searchParams.next.startsWith("//")
       ? searchParams.next
       : undefined;
+  const user = await getCurrentUser();
+  if (user) redirect(next ?? (user.role === "MEMBER" ? "/schedule" : "/admin"));
 
   return (
     <main id="main-content" className="flex min-h-screen flex-col md:flex-row">

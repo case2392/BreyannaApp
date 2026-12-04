@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { shortDate, planPerks, money } from "@/lib/format";
+import { shortDate, planPerks, planInclusions, money } from "@/lib/format";
+import { openOffersFor } from "@/lib/offers";
+import { PriceTag } from "@/components/PriceTag";
 import { studioNow } from "@/lib/time";
 import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
 import { saleEndsLabel } from "@/lib/sale";
@@ -25,7 +27,7 @@ const kindLabel: Record<string, string> = {
 export default async function MembershipsPage({
   searchParams,
 }: {
-  searchParams: { status?: string; session_id?: string };
+  searchParams: { status?: string; session_id?: string; offer?: string };
 }) {
   const user = (await getCurrentUser())!;
   const realNow = new Date();
@@ -55,6 +57,10 @@ export default async function MembershipsPage({
   ]);
 
   const hasSubscription = mine.some((m) => m.autoRenew);
+  // Private special prices for this member.
+  const offers = await openOffersFor(user.id);
+  const offerLinkMissing =
+    Boolean(searchParams.offer) && !offers.some((o) => o.id === searchParams.offer);
   // Sale comparisons use the studio's clock (sale dates are studio dates).
   const now = studioNow();
   const saleOn = soonestSaleEnd(plans, now);
@@ -76,6 +82,82 @@ export default async function MembershipsPage({
         <div className="mb-6 rounded-xl border border-ink-200 bg-ink-100 px-4 py-3 text-sm text-ink-700">
           Checkout cancelled — no charge was made.
         </div>
+      )}
+
+      {offerLinkMissing && searchParams.status !== "success" && (
+        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          That special price isn&apos;t available on this account — it may have been
+          claimed already or ended. If you have another Dwell account, log in to that
+          one, or contact the studio and we&apos;ll help.
+        </div>
+      )}
+
+      {offers.length > 0 && (
+        <section className="mb-8">
+          <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-ink-500">
+            Just for you 🤍
+          </h2>
+          <p className="mb-3 text-xs text-ink-500 sm:text-sm">
+            A special price we&apos;ve set aside for you.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {offers.map((o) => (
+              <div
+                key={o.id}
+                className={`card p-5 ${o.id === searchParams.offer ? "ring-2 ring-brand-400" : "ring-2 ring-clay-300"}`}
+              >
+                <div className="font-semibold">{o.plan.name}</div>
+                {o.plan.description && (
+                  <p className="mt-1 text-xs text-ink-500">{o.plan.description}</p>
+                )}
+                <div className="mt-3">
+                  <PriceTag
+                    fullCents={o.plan.priceCents}
+                    saleCents={o.priceCents < o.plan.priceCents ? o.priceCents : null}
+                    per={o.plan.kind === "UNLIMITED" ? "/month" : undefined}
+                    size="lg"
+                  />
+                  {o.priceCents >= o.plan.priceCents && (
+                    <span className="sr-only">Your price</span>
+                  )}
+                  {o.plan.kind === "UNLIMITED" && (
+                    <p className="mt-1 text-xs font-medium text-brand-700">
+                      Your price every month, for as long as you stay a member
+                    </p>
+                  )}
+                  {o.expiresAt && (
+                    <p className="mt-1 text-xs font-semibold text-ink-700">
+                      ⏳ Available until{" "}
+                      {o.expiresAt.toLocaleDateString("en-US", { month: "long", day: "numeric" })}
+                    </p>
+                  )}
+                </div>
+                <ul className="mt-3 space-y-1 text-xs text-ink-700 sm:text-sm">
+                  {planInclusions(o.plan).map((item) => (
+                    <li key={item} className="flex gap-1.5">
+                      <span className="text-brand-500" aria-hidden="true">✓</span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                  {planPerks(o.plan).map((perk) => (
+                    <li key={perk} className="flex gap-1.5 font-semibold text-brand-700">
+                      <span aria-hidden="true">✦</span>
+                      <span>{perk}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-4">
+                  <BuyButton
+                    planId={o.planId}
+                    offerId={o.id}
+                    label="Claim my price"
+                    returnTo={o.plan.category === "SAUNA" ? "/sauna" : undefined}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {pastDue.length > 0 && (

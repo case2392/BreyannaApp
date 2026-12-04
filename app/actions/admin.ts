@@ -708,6 +708,9 @@ export async function deleteMember(userId: string) {
 
   await prisma.$transaction([
     prisma.booking.deleteMany({ where: { userId } }),
+    prisma.saunaBooking.deleteMany({ where: { userId } }),
+    prisma.guestBooking.deleteMany({ where: { hostUserId: userId } }),
+    prisma.eventRegistration.updateMany({ where: { userId }, data: { userId: null } }),
     prisma.membership.deleteMany({ where: { userId } }),
     prisma.user.delete({ where: { id: userId } }),
   ]);
@@ -1176,4 +1179,67 @@ export async function previewMemberMerge(mergeId: string) {
   });
   if (!user) return { ok: false as const, error: "Account not found." };
   return { ok: true as const, user, counts: await mergePreview(mergeId) };
+}
+
+// ---- Private special prices ----------------------------------------------
+
+function siteOriginForLinks() {
+  return process.env.NEXT_PUBLIC_BASE_URL || "https://www.dwellstudiolnk.com";
+}
+
+// A private special price for one member on one plan (only they see it).
+export async function createMemberOffer(_prev: unknown, formData: FormData) {
+  await requireStaff();
+  const userId = String(formData.get("userId") || "");
+  const planId = String(formData.get("planId") || "");
+  const price = Number(formData.get("price"));
+  const note = String(formData.get("note") || "").trim().slice(0, 300) || null;
+  const expires = String(formData.get("expires") || "").trim();
+  if (!userId || !planId) return { error: "Choose a plan." };
+  if (!Number.isFinite(price) || price < 0.5)
+    return {
+      error:
+        "Enter a price of at least $0.50. To give it for free, use “Grant a membership” instead.",
+    };
+  const [user, plan] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId } }),
+    prisma.membershipPlan.findUnique({ where: { id: planId } }),
+  ]);
+  if (!user || !plan) return { error: "Member or plan not found." };
+  let expiresAt: Date | null = null;
+  if (expires) {
+    expiresAt = new Date(`${expires}T23:59:59`);
+    if (isNaN(expiresAt.getTime())) return { error: "That expiry date isn't valid." };
+  }
+  const offer = await prisma.memberOffer.create({
+    data: { userId, planId, priceCents: Math.round(price * 100), note, expiresAt },
+  });
+
+  const link = `${siteOriginForLinks()}/login?next=${encodeURIComponent(`/memberships?offer=${offer.id}`)}`;
+  if (formData.get("notify") === "on" && user.email) {
+    await sendEmail(
+      user.email,
+      "A special price just for you 🤍",
+      `Hi ${user.firstName},\n\nWe've set aside a special price for you: ${plan.name} for ${money(offer.priceCents)}${
+        plan.kind === "UNLIMITED" ? " a month" : ""
+      }.\n\nClaim it here (just log in to your Dwell account):\n${link}` +
+        (expiresAt
+          ? `\n\nThis offer is available until ${expiresAt.toLocaleDateString("en-US", { month: "long", day: "numeric" })}.`
+          : "") +
+        `\n\nWe're so glad you're part of Dwell!\nDwell Studio`
+    ).catch(() => {});
+  }
+  revalidatePath(`/admin/members/${userId}`);
+  revalidatePath("/memberships");
+  return { ok: true, link };
+}
+
+export async function cancelMemberOffer(offerId: string) {
+  await requireStaff();
+  const o = await prisma.memberOffer.findUnique({ where: { id: offerId } });
+  if (!o) return { ok: false };
+  await prisma.memberOffer.deleteMany({ where: { id: offerId, usedAt: null } });
+  revalidatePath(`/admin/members/${o.userId}`);
+  revalidatePath("/memberships");
+  return { ok: true };
 }

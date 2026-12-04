@@ -16,8 +16,10 @@ export function BuyButton({
   label = "Get this plan",
   className = "btn-primary w-full",
   onGranted,
+  offerId,
 }: {
   planId: string;
+  offerId?: string;
   returnTo?: string;
   label?: string;
   className?: string;
@@ -30,7 +32,7 @@ export function BuyButton({
   function buy() {
     setError(null);
     startTransition(async () => {
-      const res = await startCheckout(planId, returnTo);
+      const res = await startCheckout(planId, returnTo, offerId);
       if (!res.ok) {
         setError(res.error ?? "Something went wrong.");
         return;

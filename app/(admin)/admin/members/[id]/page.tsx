@@ -1,3 +1,4 @@
+import { SpecialOffers } from "@/components/admin/SpecialOffers";
 import { MergeAccounts } from "@/components/admin/MergeAccounts";
 import { toE164, formatPhone } from "@/lib/phone";
 import { stripeMonthlyRate } from "@/lib/stripeRate";
@@ -65,6 +66,16 @@ export default async function MemberDetailPage({
   ]);
 
   if (!member || member.role !== "MEMBER") notFound();
+
+  // Special prices for this member, and every plan (incl. not-for-sale ones).
+  const [offers, allPlans] = await Promise.all([
+    prisma.memberOffer.findMany({
+      where: { userId: member.id },
+      include: { plan: true },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.membershipPlan.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
+  ]);
 
   // For "Duplicate accounts": every other member, and this member's phone.
   const otherMembers = await prisma.user.findMany({
@@ -292,6 +303,38 @@ export default async function MemberDetailPage({
           <div className="card p-4">
             <ResetMemberPassword userId={member.id} />
           </div>
+
+          <h2 className="mb-3 mt-6 font-semibold">Special prices</h2>
+          <SpecialOffers
+            userId={member.id}
+            plans={allPlans.map((p) => ({
+              id: p.id,
+              name: p.name,
+              price: `${money(p.priceCents)}${p.kind === "UNLIMITED" ? "/mo" : ""}`,
+              hidden: !p.active,
+              monthly: p.kind === "UNLIMITED",
+            }))}
+            currentPlanIds={member.memberships
+              .filter((m) => m.status === "ACTIVE")
+              .map((m) => m.planId)}
+            offers={offers.map((o) => {
+              const fmt = (d: Date) =>
+                d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+              const expired = !o.usedAt && o.expiresAt != null && o.expiresAt < new Date();
+              return {
+                id: o.id,
+                planName: o.plan.name,
+                price: `${money(o.priceCents)}${o.plan.kind === "UNLIMITED" ? "/mo" : ""}`,
+                status: o.usedAt ? "used" : expired ? "expired" : "open",
+                detail: o.usedAt
+                  ? `Claimed ${fmt(o.usedAt)}`
+                  : o.expiresAt
+                  ? `${expired ? "Ended" : "Until"} ${fmt(o.expiresAt)}`
+                  : `Created ${fmt(o.createdAt)} · no end date`,
+                note: o.note,
+              };
+            })}
+          />
 
           <h2 className="mb-3 mt-6 font-semibold">Duplicate accounts</h2>
           <MergeAccounts

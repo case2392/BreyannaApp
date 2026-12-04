@@ -8,6 +8,7 @@ import { stripe, stripeEnabled } from "@/lib/stripe";
 import { grantMembership } from "@/lib/membership";
 import { activeSale } from "@/lib/sale";
 import { salePricing } from "@/lib/saleCheckout";
+import { markOfferUsed, usableOffer } from "@/lib/offers";
 
 function siteOrigin(): string {
   if (process.env.NEXT_PUBLIC_BASE_URL) return process.env.NEXT_PUBLIC_BASE_URL;
@@ -49,7 +50,7 @@ async function ensureCustomer(user: {
   return customer.id;
 }
 
-export async function startCheckout(planId: string, returnTo?: string) {
+export async function startCheckout(planId: string, returnTo?: string, offerId?: string) {
   // Only same-site paths we know about (e.g. back to the sauna booking).
   const back =
     returnTo && /^\/(sauna|memberships)(\?[\w=&%.:+-]*)?$/.test(returnTo)
@@ -59,16 +60,23 @@ export async function startCheckout(planId: string, returnTo?: string) {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Please sign in." };
 
-  const plan = await prisma.membershipPlan.findUnique({ where: { id: planId } });
-  if (!plan || !plan.active) return { ok: false, error: "Plan not available." };
+  // A private special price for this member (works even on a hidden plan).
+  const offer = offerId ? await usableOffer(offerId, user.id, planId) : null;
+  if (offerId && !offer)
+    return { ok: false, error: "This special price isn't available anymore — please contact the studio." };
 
-  const sale = activeSale(plan);
+  const plan = await prisma.membershipPlan.findUnique({ where: { id: planId } });
+  if (!plan || (!plan.active && !offer)) return { ok: false, error: "Plan not available." };
+
+  // A member's special price replaces any sale.
+  const sale = offer ? null : activeSale(plan);
 
   // No Stripe configured → keep the demo behaviour (grant instantly).
   if (!stripeEnabled()) {
-    await grantMembership(user.id, plan, {
-      pricePaidCents: sale?.saleCents ?? plan.priceCents,
+    const m = await grantMembership(user.id, plan, {
+      pricePaidCents: offer?.priceCents ?? sale?.saleCents ?? plan.priceCents,
     });
+    await markOfferUsed(offer?.id, m.id);
     revalidatePath("/memberships");
     revalidatePath("/schedule");
     revalidatePath("/sauna");
@@ -78,14 +86,22 @@ export async function startCheckout(planId: string, returnTo?: string) {
   const customerId = await ensureCustomer(user);
   const origin = siteOrigin();
   const isSubscription = plan.kind === "UNLIMITED";
-  const pricing = await salePricing({
-    fullCents: plan.priceCents,
-    saleCents: sale?.saleCents ?? null,
-    subscription: isSubscription,
-    lockedIn: plan.saleLockedIn,
-    months: plan.saleMonths,
-  });
+  const pricing = offer
+    ? // Charged at their special price (and it stays their monthly price).
+      { ok: true as const, unitAmount: offer.priceCents, allowPromotionCodes: false, discounts: undefined }
+    : await salePricing({
+        fullCents: plan.priceCents,
+        saleCents: sale?.saleCents ?? null,
+        subscription: isSubscription,
+        lockedIn: plan.saleLockedIn,
+        months: plan.saleMonths,
+      });
   if (!pricing.ok) return { ok: false, error: pricing.error };
+  const meta = {
+    userId: user.id,
+    planId: plan.id,
+    ...(offer ? { offerId: offer.id } : {}),
+  };
 
   const session = await stripe!.checkout.sessions.create({
     mode: isSubscription ? "subscription" : "payment",
@@ -101,10 +117,10 @@ export async function startCheckout(planId: string, returnTo?: string) {
         },
       },
     ],
-    metadata: { userId: user.id, planId: plan.id },
+    metadata: meta,
     ...(isSubscription
-      ? { subscription_data: { metadata: { userId: user.id, planId: plan.id } } }
-      : { payment_intent_data: { metadata: { userId: user.id, planId: plan.id } } }),
+      ? { subscription_data: { metadata: meta } }
+      : { payment_intent_data: { metadata: meta } }),
     success_url: `${origin}${back}${join}status=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}${back}${join}status=cancel`,
     ...(pricing.discounts
