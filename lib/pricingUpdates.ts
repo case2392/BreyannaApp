@@ -286,3 +286,24 @@ export async function addAdultClassToMommyDescription() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: "Best value" ribbon on Dwell Collective (only if it has no badge).
+const COLLECTIVE_FLAG = "collectiveBestValueDec2026";
+export async function badgeDwellCollective() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: COLLECTIVE_FLAG } })) return;
+    const res = await prisma.membershipPlan.updateMany({
+      where: {
+        category: "CLASS",
+        name: { equals: "Dwell Collective", mode: "insensitive" },
+        badge: null,
+      },
+      data: { badge: "Best value" },
+    });
+    await prisma.appSetting.create({
+      data: { key: COLLECTIVE_FLAG, value: JSON.stringify({ at: new Date().toISOString(), updated: res.count }) },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}
