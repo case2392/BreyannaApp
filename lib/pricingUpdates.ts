@@ -340,3 +340,37 @@ export async function smoothSaunaLadder() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: "Founding" is now called "Adult Unlimited". Runs after the other
+// updates (which find it by its old name). Same plan, so members on it keep
+// everything; only the name changes.
+const RENAME_FLAG = "foundingRenamedDec2026";
+export async function renameFoundingToAdultUnlimited() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: RENAME_FLAG } })) return;
+    const plans = await prisma.membershipPlan.findMany({ where: { category: "CLASS" } });
+    const founding = plans.find((p) =>
+      ["founding", "founding member", "founding membership"].includes(p.name.trim().toLowerCase())
+    );
+    if (founding && !plans.some((p) => p.name.trim().toLowerCase() === "adult unlimited")) {
+      await prisma.membershipPlan.update({
+        where: { id: founding.id },
+        data: { name: "Adult Unlimited" },
+      });
+      // Add-ons that mention the old name.
+      for (const p of plans) {
+        if (p.description && /founding/i.test(p.description) && p.id !== founding.id) {
+          await prisma.membershipPlan.update({
+            where: { id: p.id },
+            data: { description: p.description.replace(/founding( membership)?/gi, "Adult Unlimited membership") },
+          });
+        }
+      }
+    }
+    await prisma.appSetting.create({
+      data: { key: RENAME_FLAG, value: JSON.stringify({ at: new Date().toISOString(), renamed: Boolean(founding) }) },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}

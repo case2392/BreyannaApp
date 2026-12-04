@@ -10,6 +10,7 @@ import {
   addAdultClassToMommyDescription,
   badgeDwellCollective,
   smoothSaunaLadder,
+  renameFoundingToAdultUnlimited,
   applyPackForBoth,
   applySinglesCombined,
   createBundlePlans,
@@ -33,6 +34,8 @@ export async function applySaunaIncludedDefaults() {
   await addAdultClassToMommyDescription();
   await badgeDwellCollective();
   await smoothSaunaLadder();
+  // Last: renames Founding (the steps above look it up by its old name).
+  await renameFoundingToAdultUnlimited();
   try {
     const done = await prisma.appSetting.findUnique({ where: { key: FLAG } });
     if (done) return;
