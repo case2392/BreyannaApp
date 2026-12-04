@@ -202,9 +202,12 @@ function ClassCard({
         <span className="text-sm font-bold">{timeLabel(s.startsAt)}</span>
         <span className="text-[11px] text-ink-400">{s.classType.duration}m</span>
       </div>
-      <div className="mt-0.5 truncate text-sm font-semibold leading-tight">
+      <div className="mt-0.5 text-sm font-semibold leading-tight">
         {s.classType.name}
       </div>
+      {s.theme && (
+        <div className="mt-0.5 text-xs font-semibold leading-snug text-brand-700">✨ {s.theme}</div>
+      )}
       <div className="truncate text-xs text-ink-500">{s.instructor.name}</div>
       {s.classType.description && (
         <p

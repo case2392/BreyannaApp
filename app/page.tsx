@@ -307,6 +307,9 @@ export default async function LandingPage() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="font-medium leading-snug">{item.s.classType.name}</div>
+                          {item.s.theme && (
+                            <div className="text-xs font-semibold text-brand-700">✨ {item.s.theme}</div>
+                          )}
                           <div className="truncate text-sm text-ink-500">{item.s.instructor.name}</div>
                           {item.s.classType.description && (
                             <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-ink-600">

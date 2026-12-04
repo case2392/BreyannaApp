@@ -75,6 +75,7 @@ export async function createSession(_prev: unknown, formData: FormData) {
       capacity,
       isPrivate,
       inviteToken,
+      theme: String(formData.get("theme") || "").trim().slice(0, 80) || null,
     },
   });
 
@@ -139,7 +140,16 @@ export async function updateSession(_prev: unknown, formData: FormData) {
 
   await prisma.classSession.update({
     where: { id: sessionId },
-    data: { classTypeId, instructorId, roomId, startsAt, capacity, isPrivate, inviteToken },
+    data: {
+      classTypeId,
+      instructorId,
+      roomId,
+      startsAt,
+      capacity,
+      isPrivate,
+      inviteToken,
+      theme: String(formData.get("theme") || "").trim().slice(0, 80) || null,
+    },
   });
 
   revalidatePath("/admin/schedule");

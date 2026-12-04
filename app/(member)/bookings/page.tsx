@@ -83,6 +83,9 @@ export default async function BookingsPage() {
         />
         <div className="min-w-0 flex-1">
           <div className="font-semibold">{b.session.classType.name}</div>
+          {b.session.theme && (
+            <div className="text-xs font-semibold text-brand-700">✨ {b.session.theme}</div>
+          )}
           <div className="text-sm text-ink-500">
             {dayLabel(b.session.startsAt)} · {timeLabel(b.session.startsAt)}
           </div>

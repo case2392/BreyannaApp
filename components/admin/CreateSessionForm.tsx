@@ -103,6 +103,19 @@ export function CreateSessionForm({
           </div>
         </div>
       </div>
+      <div className="mt-3">
+        <label className="label" htmlFor="new-session-theme">
+          Theme (optional)
+        </label>
+        <input
+          id="new-session-theme"
+          name="theme"
+          maxLength={80}
+          className="input"
+          placeholder="e.g. Christmas Worship Ride · 80s Night · Psalm 23"
+        />
+        <p className="mt-1 text-xs text-ink-500">Shows under the class name on the schedule.</p>
+      </div>
       <label className="mt-4 flex items-start gap-2 text-sm">
         <input type="checkbox" name="isPrivate" className="mt-0.5" />
         <span>

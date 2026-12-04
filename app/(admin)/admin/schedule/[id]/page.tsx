@@ -82,6 +82,7 @@ export default async function RosterPage({
     time: iso.slice(11, 16),
     capacity: session.capacity,
     isPrivate: session.isPrivate,
+    theme: session.theme,
   };
 
   return (
@@ -90,6 +91,9 @@ export default async function RosterPage({
         ← Back to schedule
       </Link>
       <h1 className="mt-2 text-2xl font-bold">{session.classType.name}</h1>
+      {session.theme && (
+        <p className="text-sm font-semibold text-brand-700">✨ {session.theme}</p>
+      )}
       <p className="mb-6 text-sm text-ink-500">
         {dayLabel(session.startsAt)} · {timeLabel(session.startsAt)} ·{" "}
         {session.instructor.name}

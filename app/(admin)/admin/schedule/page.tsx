@@ -101,6 +101,9 @@ export default async function AdminSchedulePage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold">{s.classType.name}</span>
+                        {s.theme && (
+                          <span className="text-xs font-semibold text-brand-700">✨ {s.theme}</span>
+                        )}
                         {s.isPrivate && (
                           <span className="badge bg-brand-100 text-brand-700">
                             Private
@@ -148,6 +151,7 @@ export default async function AdminSchedulePage() {
                           time: s.startsAt.toISOString().slice(11, 16),
                           capacity: s.capacity,
                           isPrivate: s.isPrivate,
+                          theme: s.theme,
                         }}
                       />
                       <RegistrationToggle
