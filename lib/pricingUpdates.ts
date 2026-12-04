@@ -307,3 +307,36 @@ export async function badgeDwellCollective() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: smoother sauna ladder — Mommy & Me 0 → Founding 2 → Adult + Mommy &
+// Me 4 (once a week) → Dwell Collective unlimited. Only raises plans still on
+// their original 1 a month; Founding's description is updated to match.
+const SAUNA_LADDER_FLAG = "saunaLadderDec2026";
+export async function smoothSaunaLadder() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: SAUNA_LADDER_FLAG } })) return;
+    const plans = await prisma.membershipPlan.findMany({ where: { category: "CLASS" } });
+    const founding = plans.find((p) => p.name.trim().toLowerCase() === "founding");
+    const bundle = plans.find((p) => p.name.trim().toLowerCase() === "adult + mommy & me unlimited");
+    if (founding && founding.saunaPerMonth === 1) {
+      await prisma.membershipPlan.update({
+        where: { id: founding.id },
+        data: {
+          saunaPerMonth: 2,
+          description: founding.description?.replace(/1 sauna use per month/i, "2 Sauna Uses Per Month") ?? null,
+        },
+      });
+    }
+    if (bundle && bundle.saunaPerMonth === 1) {
+      await prisma.membershipPlan.update({ where: { id: bundle.id }, data: { saunaPerMonth: 4 } });
+    }
+    await prisma.appSetting.create({
+      data: {
+        key: SAUNA_LADDER_FLAG,
+        value: JSON.stringify({ at: new Date().toISOString(), founding: Boolean(founding), bundle: Boolean(bundle) }),
+      },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}

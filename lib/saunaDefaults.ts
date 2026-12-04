@@ -9,6 +9,7 @@ import { classAccess } from "./booking";
 import {
   addAdultClassToMommyDescription,
   badgeDwellCollective,
+  smoothSaunaLadder,
   applyPackForBoth,
   applySinglesCombined,
   createBundlePlans,
@@ -31,6 +32,7 @@ export async function applySaunaIncludedDefaults() {
   await applyPackForBoth();
   await addAdultClassToMommyDescription();
   await badgeDwellCollective();
+  await smoothSaunaLadder();
   try {
     const done = await prisma.appSetting.findUnique({ where: { key: FLAG } });
     if (done) return;
