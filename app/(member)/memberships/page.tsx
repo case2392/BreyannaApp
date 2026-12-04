@@ -314,7 +314,9 @@ export default async function MembershipsPage({
                     plan={p}
                     now={now}
                     action={
-                      activePlanIds.has(p.id) ? (
+                      // Monthly plans can't be doubled up; singles and packs can
+                      // be bought again (credits add up).
+                      activePlanIds.has(p.id) && p.kind === "UNLIMITED" ? (
                         <button
                           disabled
                           className="w-full cursor-not-allowed rounded-full bg-ink-100 px-3 py-2 text-xs font-semibold text-ink-500 sm:text-sm"
@@ -325,6 +327,7 @@ export default async function MembershipsPage({
                         <BuyButton
                           planId={p.id}
                           returnTo={p.category === "SAUNA" ? "/sauna" : undefined}
+                          label={activePlanIds.has(p.id) ? "Buy another" : undefined}
                         />
                       )
                     }

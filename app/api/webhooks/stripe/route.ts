@@ -211,6 +211,7 @@ export async function POST(request: Request) {
               stripeSubscriptionId: subId,
               pricePaidCents: session.amount_total ?? plan.priceCents,
               periodEnd,
+              checkoutSessionId: session.id,
             });
             await markOfferUsed(session.metadata?.offerId, granted?.id);
           }

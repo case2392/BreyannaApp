@@ -19,9 +19,17 @@ export async function grantMembership(
     // Stripe subscription's next billing date — used as the access expiry so
     // it renews on the same calendar day each month.
     periodEnd?: Date;
+    // Stripe checkout session id — makes granting a purchase idempotent.
+    checkoutSessionId?: string;
   } = {}
 ) {
   const source = opts.source ?? "PURCHASE";
+  if (opts.checkoutSessionId) {
+    const done = await prisma.membership.findUnique({
+      where: { stripeCheckoutId: opts.checkoutSessionId },
+    });
+    if (done) return done;
+  }
   const comp = source === "COMP" || source === "GIFT";
   const isSubscription = plan.kind === "UNLIMITED" && Boolean(opts.stripeSubscriptionId);
 
@@ -67,8 +75,11 @@ export async function grantMembership(
       : opts.stripeSubscriptionId
       ? (await stripeMonthlyRate(opts.stripeSubscriptionId)) ?? plan.priceCents
       : pricePaidCents;
-  const membership = await prisma.membership.create({
+  let membership;
+  try {
+  membership = await prisma.membership.create({
     data: {
+      stripeCheckoutId: opts.checkoutSessionId ?? null,
       userId,
       planId: plan.id,
       status: "ACTIVE",
@@ -84,6 +95,16 @@ export async function grantMembership(
       grandfathered: false,
     },
   });
+  } catch (e: any) {
+    // Confirmed twice at the same moment — the other call already granted it.
+    if (opts.checkoutSessionId && e?.code === "P2002") {
+      const done = await prisma.membership.findUnique({
+        where: { stripeCheckoutId: opts.checkoutSessionId },
+      });
+      if (done) return done;
+    }
+    throw e;
+  }
 
   // Notify the studio of a real (paid) purchase — once, on creation only.
   if (source === "PURCHASE") {
@@ -140,16 +161,20 @@ export async function finalizeCheckoutSession(
         if (sub.current_period_end)
           periodEnd = new Date(sub.current_period_end * 1000);
       } catch {}
-      const granted = await grantMembership(userId, plan, { stripeSubscriptionId: subId, pricePaidCents, periodEnd });
+      const granted = await grantMembership(userId, plan, {
+        stripeSubscriptionId: subId,
+        pricePaidCents,
+        periodEnd,
+        checkoutSessionId: session.id,
+      });
       await markOfferUsed(session.metadata?.offerId, granted?.id);
     } else {
-      const active = await prisma.membership.findFirst({
-        where: { userId, planId: plan.id, status: "ACTIVE", expiresAt: { gt: new Date() } },
+      // Granted once per checkout, even if the webhook got there first.
+      const granted = await grantMembership(userId, plan, {
+        pricePaidCents,
+        checkoutSessionId: session.id,
       });
-      if (!active) {
-        const granted = await grantMembership(userId, plan, { pricePaidCents });
-        await markOfferUsed(session.metadata?.offerId, granted.id);
-      }
+      await markOfferUsed(session.metadata?.offerId, granted.id);
     }
     return true;
   } catch {

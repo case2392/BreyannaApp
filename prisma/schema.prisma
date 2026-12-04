@@ -230,6 +230,9 @@ model Membership {
   // Auto-renewing subscriptions (Stripe). One-time packs leave these null/false.
   autoRenew            Boolean @default(false)
   stripeSubscriptionId String? @unique
+  // The Stripe checkout that created it — so a purchase is only ever granted
+  // once, however many times it's confirmed (webhook + return from Stripe).
+  stripeCheckoutId     String? @unique
   // Guest passes used this period + any extra granted manually. Both reset to 0
   // on renewal. Available = plan.guestPassesPerMonth + bonus - used.
   guestPassesUsed  Int @default(0)

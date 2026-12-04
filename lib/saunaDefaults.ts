@@ -6,6 +6,7 @@
 
 import { prisma } from "./db";
 import { classAccess } from "./booking";
+import { applySinglesCombined } from "./pricingUpdates";
 
 const FLAG = "saunaIncludedDefaultsApplied";
 const RULES: { match: string; perMonth: number }[] = [
@@ -17,6 +18,7 @@ const RULES: { match: string; perMonth: number }[] = [
 
 export async function applySaunaIncludedDefaults() {
   await applyMommyBonusDefaults();
+  await applySinglesCombined();
   try {
     const done = await prisma.appSetting.findUnique({ where: { key: FLAG } });
     if (done) return;
