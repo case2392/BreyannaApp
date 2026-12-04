@@ -108,6 +108,11 @@ export default async function ScheduleHistoryPage({
                           <span className="font-semibold">
                             {s.classType.name}
                           </span>
+                          {s.theme && (
+                            <span className="text-xs font-semibold text-brand-700">
+                              ✨ {s.theme}
+                            </span>
+                          )}
                           {s.cancelled && (
                             <span className="badge bg-red-100 text-red-700">
                               Class cancelled
