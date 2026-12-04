@@ -28,10 +28,11 @@ type EventLite = Awaited<ReturnType<typeof loadEvents>>[number];
 
 // Active, dated events in [from, to) that haven't started yet.
 async function loadEvents(from: Date, to: Date) {
-  const now = new Date();
+  // Event times are studio wall-clock values, like class times.
+  const now = studioNow();
   const lower = from.getTime() > now.getTime() ? from : now;
   return prisma.event.findMany({
-    where: { active: true, startsAt: { gte: lower, lt: to } },
+    where: { active: true, showOnSchedule: true, startsAt: { gte: lower, lt: to } },
     orderBy: { startsAt: "asc" },
     select: {
       id: true,

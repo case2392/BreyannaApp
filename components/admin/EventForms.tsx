@@ -194,6 +194,7 @@ function EventFields({
     creditCost?: string;
     creditPlanIds?: string[];
     sale?: SaleDefaults;
+    showOnSchedule?: boolean;
   };
   idPrefix?: string;
   currentImage?: string | null;
@@ -258,6 +259,21 @@ function EventFields({
         </p>
       </div>
       <SaleFields idPrefix={idPrefix ?? "new-event"} defaults={defaults?.sale} />
+      <label className="flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50 p-3">
+        <input
+          type="checkbox"
+          name="showOnSchedule"
+          defaultChecked={defaults?.showOnSchedule ?? true}
+          className="mt-1"
+        />
+        <span>
+          <span className="text-sm font-medium text-ink-800">Show on the class schedule</span>
+          <span className="block text-xs text-ink-500">
+            Appears alongside classes on the members&apos; schedule and the schedule on the home
+            page, so everyone sees it and can tap through to book.
+          </span>
+        </span>
+      </label>
       <div className="rounded-xl border border-ink-200 p-3">
         <label className="flex items-start gap-2">
           <input
@@ -381,6 +397,7 @@ type EventRowData = {
   imageUrl: string | null;
   registrationCount: number;
   registrationClosed: boolean;
+  showOnSchedule: boolean;
 };
 
 export function EventRow({
@@ -434,6 +451,7 @@ export function EventRow({
             allowCredits: event.allowCredits,
             creditCost: event.creditCost,
             creditPlanIds: event.creditPlanIds,
+            showOnSchedule: event.showOnSchedule,
             sale: event.sale,
           }}
           idPrefix={`event-${event.id}`}
@@ -472,6 +490,9 @@ export function EventRow({
             <span className="font-semibold">{event.name}</span>
             {!event.active && (
               <span className="badge bg-ink-100 text-ink-500">Hidden</span>
+            )}
+            {event.active && event.showOnSchedule && (
+              <span className="badge bg-brand-50 text-brand-700">On schedule</span>
             )}
             {event.registrationClosed ? (
               <span className="badge bg-red-100 text-red-700">

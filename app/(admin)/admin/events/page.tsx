@@ -73,6 +73,7 @@ export default async function EventsPage() {
                     imageUrl: e.imageUrl,
                     registrationCount: e._count.registrations,
                     registrationClosed: e.registrationClosed,
+                    showOnSchedule: e.showOnSchedule,
                   }}
                 />
               ))}

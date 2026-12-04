@@ -546,6 +546,9 @@ model Event {
   registrationClosed Boolean @default(false)
   // Cover image URL (uploaded to blob storage or pasted).
   imageUrl    String?
+  // Also show it on the class schedule (members' schedule + the public
+  // schedule on the home page), linking to the event to book.
+  showOnSchedule Boolean @default(true)
   active      Boolean   @default(true)
   createdAt   DateTime  @default(now())
 

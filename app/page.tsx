@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isStaff } from "@/lib/auth";
-import { dayLabel, timeLabel, groupBy } from "@/lib/format";
+import { dayLabel, timeLabel, groupBy, money } from "@/lib/format";
+import { activeSale } from "@/lib/sale";
 import { MarketingHeader } from "@/components/MarketingHeader";
 import { Logo, DwellSeal } from "@/components/Brand";
 import { BrandImage } from "@/components/BrandImage";
@@ -49,7 +50,7 @@ export default async function LandingPage() {
   weekEnd.setDate(weekEnd.getDate() + 7);
 
   await applySaunaIncludedDefaults();
-  const [classTypes, plans, upcoming] = await Promise.all([
+  const [classTypes, plans, upcoming, upcomingEvents] = await Promise.all([
     prisma.classType.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
     prisma.membershipPlan.findMany({
       where: { active: true, requiresPlanIds: null },
@@ -60,9 +61,34 @@ export default async function LandingPage() {
       orderBy: { startsAt: "asc" },
       include: { classType: true, instructor: true },
     }),
+    // Events marked "show on the schedule" this week.
+    prisma.event.findMany({
+      where: { active: true, showOnSchedule: true, startsAt: { gt: now, lt: weekEnd } },
+      orderBy: { startsAt: "asc" },
+      select: {
+        id: true,
+        name: true,
+        startsAt: true,
+        location: true,
+        description: true,
+        priceCents: true,
+        salePriceCents: true,
+        saleStartsAt: true,
+        saleEndsAt: true,
+        allowCredits: true,
+      },
+    }),
   ]);
   const saleOn = soonestSaleEnd(plans, now);
-  const upcomingByDay = groupBy(upcoming, (s) => s.startsAt.toDateString());
+  // Classes and events together, in time order, by day.
+  type Upcoming =
+    | { kind: "class"; at: Date; s: (typeof upcoming)[number] }
+    | { kind: "event"; at: Date; e: (typeof upcomingEvents)[number] };
+  const upcomingItems: Upcoming[] = [
+    ...upcoming.map((s) => ({ kind: "class" as const, at: s.startsAt, s })),
+    ...upcomingEvents.map((e) => ({ kind: "event" as const, at: e.startsAt!, e })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const upcomingByDay = groupBy(upcomingItems, (i) => i.at.toDateString());
 
   return (
     <div className="bg-ink-50">
@@ -217,7 +243,9 @@ export default async function LandingPage() {
           <p className="eyebrow">
             This week
           </p>
-          <h2 className="mt-3 text-4xl font-semibold">Upcoming classes</h2>
+          <h2 className="mt-3 text-4xl font-semibold">
+            {upcomingEvents.length > 0 ? "Upcoming classes & events" : "Upcoming classes"}
+          </h2>
           <span className="rule mt-5" />
           <p className="mx-auto mt-5 max-w-xl text-ink-600">
             Reserve your spot in seconds. New here? Create a free account to
@@ -225,7 +253,7 @@ export default async function LandingPage() {
           </p>
         </div>
 
-        {upcoming.length === 0 ? (
+        {upcomingItems.length === 0 ? (
           <div className="mx-auto mt-10 max-w-3xl rounded-2xl border border-ink-200 bg-white p-8 text-center text-ink-500 shadow-soft">
             New classes are being scheduled — check back soon!
           </div>
@@ -237,26 +265,61 @@ export default async function LandingPage() {
                   {dayLabel(new Date(day))}
                 </h3>
                 <div className="divide-y divide-ink-100 overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-soft">
-                  {list.map((s) => (
-                    <div key={s.id} className="flex items-center gap-4 p-4 transition-colors hover:bg-ink-50/60">
-                      <span className="h-10 w-1.5 rounded-full" style={{ backgroundColor: s.classType.color }} />
-                      <div className="w-20 shrink-0 text-sm font-semibold">
-                        {timeLabel(s.startsAt)}
+                  {list.map((item) =>
+                    item.kind === "event" ? (
+                      <div key={`e${item.e.id}`} className="flex items-center gap-4 bg-clay-100/40 p-4 transition-colors hover:bg-clay-100/70">
+                        <span className="h-10 w-1.5 rounded-full bg-clay-300" />
+                        <div className="w-20 shrink-0 text-sm font-semibold">
+                          {timeLabel(item.at)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium leading-snug">
+                            {item.e.name}{" "}
+                            <span className="badge ml-1 bg-clay-200 align-middle text-ink-700">Event</span>
+                          </div>
+                          <div className="text-sm text-ink-500">
+                            {[
+                              item.e.location,
+                              item.e.allowCredits && item.e.priceCents === 0
+                                ? "Members"
+                                : item.e.priceCents === 0
+                                ? "Free"
+                                : money(activeSale(item.e)?.saleCents ?? item.e.priceCents),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </div>
+                          {item.e.description && (
+                            <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-ink-600">
+                              {item.e.description}
+                            </p>
+                          )}
+                        </div>
+                        <Link href={`/events/${item.e.id}`} className="btn-secondary shrink-0 text-xs">
+                          View
+                        </Link>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium">{s.classType.name}</div>
-                        <div className="truncate text-sm text-ink-500">{s.instructor.name}</div>
-                        {s.classType.description && (
-                          <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-ink-600">
-                            {s.classType.description}
-                          </p>
-                        )}
+                    ) : (
+                      <div key={item.s.id} className="flex items-center gap-4 p-4 transition-colors hover:bg-ink-50/60">
+                        <span className="h-10 w-1.5 rounded-full" style={{ backgroundColor: item.s.classType.color }} />
+                        <div className="w-20 shrink-0 text-sm font-semibold">
+                          {timeLabel(item.s.startsAt)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium leading-snug">{item.s.classType.name}</div>
+                          <div className="truncate text-sm text-ink-500">{item.s.instructor.name}</div>
+                          {item.s.classType.description && (
+                            <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-ink-600">
+                              {item.s.classType.description}
+                            </p>
+                          )}
+                        </div>
+                        <Link href="/login" className="btn-secondary shrink-0 text-xs">
+                          Reserve
+                        </Link>
                       </div>
-                      <Link href="/login" className="btn-secondary shrink-0 text-xs">
-                        Reserve
-                      </Link>
-                    </div>
-                  ))}
+                    )
+                  )}
                 </div>
               </div>
             ))}

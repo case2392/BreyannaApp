@@ -798,10 +798,13 @@ export async function createEvent(_prev: unknown, formData: FormData) {
       capacity: cap > 0 ? Math.floor(cap) : null,
       startsAt,
       imageUrl: eventImageUrl(formData),
+      showOnSchedule: formData.get("showOnSchedule") === "on",
     },
   });
   revalidatePath("/admin/events");
   revalidatePath("/events");
+  revalidatePath("/schedule");
+  revalidatePath("/");
   return { ok: true };
 }
 
@@ -843,6 +846,7 @@ export async function updateEvent(_prev: unknown, formData: FormData) {
       capacity: cap > 0 ? Math.floor(cap) : null,
       startsAt,
       imageUrl: eventImageUrl(formData),
+      showOnSchedule: formData.get("showOnSchedule") === "on",
       active: formData.get("active") === "on",
     },
   });
