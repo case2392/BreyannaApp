@@ -32,7 +32,7 @@ const coreValues = [
 ];
 
 const reflections = [
-  "Do you wish any of your features were different?",
+  "Do you feel stuck in worldly rhythms around your health or lack motivation to care for yourself physically?",
   "Have you felt convicted about the words, music, or environment you've been working out in?",
   "Do you compare your body type or your looks to others?",
   "Are you more concerned with the size of your waist than the condition of your heart?",
