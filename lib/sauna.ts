@@ -4,13 +4,16 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { studioNow } from "./time";
+import { studioNow, toStudioWallClock } from "./time";
 import { notifyStudio } from "./notify";
 import { sendEmail } from "./messaging";
 import { applySaunaIncludedDefaults } from "./saunaDefaults";
 import {
   type Busy,
+  type Coverage,
   type SaunaSettings,
+  coversOn,
+  coverageGap,
   bookableDays,
   dayKey,
   checkStart,
@@ -66,35 +69,65 @@ export async function includedUsedInMonth(membershipId: string, d: Date, db: Db 
   });
 }
 
+// When a membership covers sauna sessions (see coversOn).
+type CovMembership = {
+  expiresAt: Date;
+  autoRenew: boolean;
+  status: string;
+  pausedFrom: Date | null;
+  pausedUntil: Date | null;
+};
+const wall = (d: Date | null) => (d ? toStudioWallClock(d).toISOString() : null);
+function coverageOf(m: CovMembership, needsAny?: Coverage[]): Coverage {
+  return {
+    endsAt: wall(m.expiresAt)!,
+    renews: m.autoRenew && m.status === "ACTIVE",
+    pausedFrom: wall(m.pausedFrom),
+    pausedUntil: wall(m.pausedUntil),
+    needsAny,
+  };
+}
+
 // Everything that lets a member use the sauna, best first:
-//  - unlimited: a sauna Unlimited plan, or a class membership with unlimited
-//    sauna included (e.g. Dwell Collective)
-//  - included: class memberships with N sauna sessions a month (e.g. Pioneer)
+//  - unlimited: a sauna Unlimited plan (incl. the Unlimited Sauna Add-On), or
+//    a class membership with unlimited sauna included (e.g. Dwell Collective)
+//  - included: class memberships with N sauna sessions a month
 //  - packs: sauna single sessions / packs (credits)
+// Only active, paid-up memberships count. An add-on only counts while the
+// membership it's added to is active. Each comes with `coverage` — which
+// days it covers (a cancelled or paused monthly plan stops covering days
+// after it ends).
 export async function saunaMemberships(userId: string) {
   await applySaunaIncludedDefaults();
-  const list = await prisma.membership.findMany({
-    where: {
-      userId,
-      status: "ACTIVE",
-      expiresAt: { gt: new Date() },
-      OR: [{ plan: { category: "SAUNA" } }, { plan: { saunaPerMonth: { not: 0 } } }],
-    },
+  const all = await prisma.membership.findMany({
+    where: { userId, status: "ACTIVE", expiresAt: { gt: new Date() } },
     include: { plan: true },
     orderBy: { expiresAt: "asc" },
   });
-  const sauna = list.filter((m) => m.plan.category === "SAUNA");
-  const classPlans = list.filter((m) => m.plan.category !== "SAUNA");
-  const unlimited =
-    sauna.find((m) => m.plan.kind === "UNLIMITED") ??
-    classPlans.find((m) => m.plan.saunaPerMonth < 0) ??
-    null;
+  const withCov = all
+    .map((m) => {
+      const needs = (m.plan.requiresPlanIds ?? "").split(",").filter(Boolean);
+      if (needs.length === 0) return { ...m, coverage: coverageOf(m) };
+      const bases = all.filter((b) => b.id !== m.id && needs.includes(b.planId));
+      // Add-on without its base membership: doesn't count.
+      if (bases.length === 0) return null;
+      return { ...m, coverage: coverageOf(m, bases.map((b) => coverageOf(b))) };
+    })
+    .filter((m): m is NonNullable<typeof m> => m !== null)
+    .filter((m) => m.plan.category === "SAUNA" || m.plan.saunaPerMonth !== 0);
+  const sauna = withCov.filter((m) => m.plan.category === "SAUNA");
+  const classPlans = withCov.filter((m) => m.plan.category !== "SAUNA");
+  const unlimitedAll = [
+    ...sauna.filter((m) => m.plan.kind === "UNLIMITED"),
+    ...classPlans.filter((m) => m.plan.saunaPerMonth < 0),
+  ];
+  const unlimited = unlimitedAll[0] ?? null;
   const included = classPlans
     .filter((m) => m.plan.saunaPerMonth > 0)
     .sort((a, b) => b.plan.saunaPerMonth - a.plan.saunaPerMonth);
   const packs = sauna.filter((m) => m.plan.kind !== "UNLIMITED" && m.creditsRemaining > 0);
   const credits = packs.reduce((n, m) => n + m.creditsRemaining, 0);
-  return { unlimited, included, packs, credits };
+  return { unlimited, unlimitedAll, included, packs, credits };
 }
 
 // Included sessions left per membership for each month — for the booking
@@ -270,7 +303,14 @@ export async function bookSauna(
   let usedIncluded = false;
   let includedLimit = 0;
   if (!input.comp) {
-    const { unlimited, included, packs } = await saunaMemberships(user.id);
+    const access = await saunaMemberships(user.id);
+    const { packs } = access;
+    // Only plans that cover the day of this session.
+    const unlimited = access.unlimitedAll.find((m) => coversOn(m.coverage, start)) ?? null;
+    const included = access.included.filter((m) => coversOn(m.coverage, start));
+    const notOnDay = [...access.unlimitedAll, ...access.included].find(
+      (m) => !coversOn(m.coverage, start)
+    );
     let cover: string | null = unlimited?.id ?? null;
     let usedUp: (typeof included)[number] | null = null;
     if (!cover) {
@@ -297,6 +337,8 @@ export async function bookSauna(
             ? `You're covered — each guest needs a sauna session (${need} needed).`
             : usedUp
             ? `You've used your ${usedUp.plan.saunaPerMonth} included sauna session${usedUp.plan.saunaPerMonth === 1 ? "" : "s"} for ${month} with your ${usedUp.plan.name}. Add a session or pack to book more.`
+            : notOnDay && packs.length === 0
+            ? `Your ${notOnDay.plan.name} ${coverageGap(notOnDay.coverage, start)}, so it doesn't cover this day. Add a sauna session or pack to book it.`
             : packs.length > 0
             ? `This needs ${need} sauna session${need === 1 ? "" : "s"} and you don't have enough left.`
             : "You'll need a sauna session, pack or membership to book.",
@@ -470,7 +512,10 @@ export async function rescheduleSauna(
   startsAtIso: string,
   opts: { userId?: string; staff?: boolean; minutes?: number }
 ): Promise<{ ok: true; when: string } | { ok: false; error: string }> {
-  const b = await prisma.saunaBooking.findUnique({ where: { id: bookingId }, include: { user: true } });
+  const b = await prisma.saunaBooking.findUnique({
+    where: { id: bookingId },
+    include: { user: true, membership: { include: { plan: true } } },
+  });
   if (!b || (opts.userId && b.userId !== opts.userId)) return { ok: false, error: "Booking not found." };
   if (b.status !== "BOOKED") return { ok: false, error: "This booking isn't active." };
   const s = await getSaunaSettings();
@@ -513,6 +558,31 @@ export async function rescheduleSauna(
   if (!check.ok) {
     const next = check.mine ? null : nextFreeStart(start, s, busy, now, opts.staff, wanted);
     return { ok: false, error: check.reason + (next ? ` The next open time that day is ${clockLabel(next)}.` : "") };
+  }
+  // The plan that paid for it has to cover the new day too (members only —
+  // staff can move anything).
+  if (!opts.staff && b.membership) {
+    const plan = b.membership.plan;
+    const isPack = plan.category === "SAUNA" && plan.kind !== "UNLIMITED";
+    if (!isPack) {
+      const access = await saunaMemberships(b.userId);
+      const m = [...access.unlimitedAll, ...access.included].find((x) => x.id === b.membershipId);
+      if (!m)
+        return { ok: false, error: `Your ${plan.name} isn't active anymore — please message Dwell and we'll help.` };
+      if (!coversOn(m.coverage, start))
+        return {
+          ok: false,
+          error: `Your ${plan.name} ${coverageGap(m.coverage, start)}, so it can't cover that day. Please pick an earlier day.`,
+        };
+      if (b.usedIncluded && monthKey(start) !== monthKey(b.startsAt)) {
+        const used = await includedUsedInMonth(m.id, start);
+        if (used >= m.plan.saunaPerMonth)
+          return {
+            ok: false,
+            error: `You've already used your included sauna session${m.plan.saunaPerMonth === 1 ? "" : "s"} for ${start.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })}.`,
+          };
+      }
+    }
   }
   // One session a day (not counting this one).
   if (!opts.staff && s.dailyLimit > 0 && dayKey(b.startsAt) !== day) {

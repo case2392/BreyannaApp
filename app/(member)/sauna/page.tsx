@@ -25,6 +25,9 @@ import { hasSignedWaiver } from "@/lib/saunaWaiver";
 import { SaunaBooker, type SaunaDay } from "@/components/SaunaBooker";
 import { SaunaCancelButton } from "@/components/SaunaCancelButton";
 import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
+import { memberExtrasFor } from "@/lib/offers";
+import { MemberExtrasPanel } from "@/components/MemberExtras";
+import { displayMoney } from "@/components/PriceTag";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +60,7 @@ export default async function SaunaPage({
 
   const now = studioNow();
   const signedWaiver = await hasSignedWaiver(user.id);
-  const [access, upcoming, plans, availability, me] = await Promise.all([
+  const [access, upcoming, plans, availability, me, extras] = await Promise.all([
     saunaMemberships(user.id),
     upcomingSaunaBookings(user.id),
     prisma.membershipPlan.findMany({
@@ -66,7 +69,11 @@ export default async function SaunaPage({
     }),
     saunaAvailability(s, user.id),
     prisma.user.findUnique({ where: { id: user.id }, select: { saunaWaiverAt: true } }),
+    memberExtrasFor(user.id),
   ]);
+  // Member-only sauna add-ons they qualify for (e.g. Unlimited Sauna Add-On)
+  // go first among the ways to pay.
+  const saunaAddOns = extras.addOns.filter((a) => a.plan.category === "SAUNA");
 
   // Included monthly sessions left (the booking window can span two months).
   const months = Array.from(
@@ -115,8 +122,28 @@ export default async function SaunaPage({
   });
 
   const order: Record<string, number> = { DROP_IN: 0, PACK: 1, UNLIMITED: 2 };
-  const planOptions = plans
+  const addOnOptions = saunaAddOns.map(({ plan: p, regular }) => {
+    const price = activeSale(p)?.saleCents ?? p.priceCents;
+    const save = regular ? regular.priceCents - price : 0;
+    return {
+      id: p.id,
+      name: p.name,
+      kind: p.kind,
+      fullCents: save > 0 ? regular!.priceCents : p.priceCents,
+      saleCents: save > 0 ? price : activeSale(p)?.saleCents ?? null,
+      memberOnly: true,
+      note:
+        save > 0
+          ? `Members only · save ${displayMoney(save)}${p.kind === "UNLIMITED" ? "/mo" : ""}`
+          : "Members only",
+    };
+  });
+  const planOptions = [
+    ...addOnOptions,
+    ...plans
     .sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9))
+    // The member-only version replaces the regular one in this list.
+    .filter((p) => !saunaAddOns.some((a) => a.regular?.id === p.id))
     .map((p) => {
       const sale = activeSale(p);
       const price = sale?.saleCents ?? p.priceCents;
@@ -126,6 +153,7 @@ export default async function SaunaPage({
         kind: p.kind,
         fullCents: p.priceCents,
         saleCents: sale?.saleCents ?? null,
+        memberOnly: false,
         note:
           p.kind === "UNLIMITED"
             ? "Unlimited sessions · renews monthly"
@@ -133,7 +161,8 @@ export default async function SaunaPage({
             ? `${p.credits} sessions · ${money(Math.round(price / p.credits))} each`
             : "One session",
       };
-    });
+    }),
+  ];
 
   const MIN = 60 * 1000;
   const hasAccess =
@@ -257,15 +286,22 @@ export default async function SaunaPage({
         </div>
       </div>
 
+      {saunaAddOns.length > 0 && (
+        <div className="mb-6">
+          <MemberExtrasPanel extras={extras} category="SAUNA" returnTo="/sauna" title="A member perk for you" />
+        </div>
+      )}
+
       <SaunaBooker
         days={days}
         access={{
-          unlimitedName: access.unlimited?.plan.name ?? null,
+          unlimited: access.unlimitedAll.map((m) => ({ name: m.plan.name, coverage: m.coverage })),
           credits: access.credits,
           included: access.included.map((m) => ({
             name: m.plan.name,
             perMonth: m.plan.saunaPerMonth,
             leftByMonth: leftByMonth[m.id] ?? {},
+            coverage: m.coverage,
           })),
         }}
         plans={planOptions}

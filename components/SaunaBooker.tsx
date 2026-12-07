@@ -8,8 +8,11 @@ import { PriceTag } from "@/components/PriceTag";
 import { SaunaWaiverDialog } from "@/components/SaunaWaiverDialog";
 import {
   type Busy,
+  type Coverage,
   type SaunaSettings,
   checkStart,
+  coverageGap,
+  coversOn,
   clockLabel,
   daySummary,
   nextFreeStart,
@@ -45,13 +48,21 @@ export type SaunaPlanOption = {
   fullCents: number;
   saleCents: number | null;
   note: string; // "5 sessions · $20 each" / "Unlimited · renews monthly"
+  // A member-only add-on (only shown to members who qualify).
+  memberOnly?: boolean;
 };
 
 export type SaunaAccess = {
-  unlimitedName: string | null;
+  // Unlimited sauna plans, with the days each covers.
+  unlimited: { name: string; coverage: Coverage }[];
   credits: number;
   // Class memberships with N sauna sessions a month included.
-  included: { name: string; perMonth: number; leftByMonth: Record<string, number> }[];
+  included: {
+    name: string;
+    perMonth: number;
+    leftByMonth: Record<string, number>;
+    coverage: Coverage;
+  }[];
 };
 
 export function SaunaBooker({
@@ -197,14 +208,27 @@ export function SaunaBooker({
   const monthName = chosen
     ? new Date(chosen.start).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })
     : "";
-  const inc = access.unlimitedName
+  // Only plans that cover the chosen day count (a cancelled or paused
+  // membership stops covering days after it ends).
+  const day0 = chosen ? new Date(chosen.start) : null;
+  const onDay = (c: Coverage) => !day0 || coversOn(c, day0);
+  const unl = access.unlimited.find((u) => onDay(u.coverage)) ?? null;
+  const unlimitedName = unl?.name ?? null;
+  const inc = unlimitedName
     ? null
-    : access.included.find((m) => (m.leftByMonth[month] ?? m.perMonth) > 0) ?? null;
-  const selfCovered = Boolean(access.unlimitedName || inc);
+    : access.included.find(
+        (m) => onDay(m.coverage) && (m.leftByMonth[month] ?? m.perMonth) > 0
+      ) ?? null;
+  const selfCovered = Boolean(unlimitedName || inc);
+  // A plan they have that doesn't reach this day — say why.
+  const gapPlan =
+    day0 && !selfCovered
+      ? [...access.unlimited, ...access.included].find((x) => !coversOn(x.coverage, day0)) ?? null
+      : null;
   const need = selfCovered ? people - 1 : people;
   const covered = need <= access.credits;
-  const selfLine = access.unlimitedName
-    ? `Included in your ${access.unlimitedName}`
+  const selfLine = unlimitedName
+    ? `Included in your ${unlimitedName}`
     : inc
     ? (inc.leftByMonth[month] ?? inc.perMonth) === 1
       ? `Uses your ${inc.perMonth === 1 ? "" : "last "}included sauna session for ${monthName} (${inc.name})`
@@ -218,7 +242,7 @@ export function SaunaBooker({
       : `${selfLine} · ${need} guest session${need === 1 ? "" : "s"} from your ${access.credits} left`
     : `Uses ${need} of your ${access.credits} sauna session${access.credits === 1 ? "" : "s"}`;
   const usedUpIncluded =
-    !selfCovered && access.included.length > 0 ? access.included[0] : null;
+    !selfCovered && !gapPlan && access.included.length > 0 ? access.included[0] : null;
 
   function book() {
     if (!slot) return;
@@ -615,7 +639,9 @@ export function SaunaBooker({
           ) : (
             <div className="mt-4">
               <p className="text-sm font-medium text-ink-800">
-                {usedUpIncluded
+                {gapPlan && day0
+                  ? `Your ${gapPlan.name} ${coverageGap(gapPlan.coverage, day0)}, so it doesn't cover this day. To book it, choose one:`
+                  : usedUpIncluded
                   ? `You've used your ${usedUpIncluded.perMonth} included sauna session${usedUpIncluded.perMonth === 1 ? "" : "s"} for ${monthName}. To book more, choose one — we'll bring you right back:`
                   : access.credits > 0 || selfCovered
                   ? "You need more sauna sessions for this booking — choose one:"
@@ -630,6 +656,9 @@ export function SaunaBooker({
                     }`}
                   >
                     <div className="font-semibold leading-tight">{p.name}</div>
+                    {p.memberOnly && (
+                      <span className="badge mt-1 w-fit bg-brand-50 text-brand-700">✨ Members only</span>
+                    )}
                     <PriceTag
                       fullCents={p.fullCents}
                       saleCents={p.saleCents}

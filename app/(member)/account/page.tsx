@@ -6,6 +6,8 @@ import { availableGuestPasses } from "@/lib/booking";
 import { EditProfileForm, ChangePasswordForm } from "@/components/account/AccountForms";
 import { getSaunaSettings, saunaUsage } from "@/lib/sauna";
 import { SaunaUsagePanel } from "@/components/SaunaUsage";
+import { memberExtrasFor } from "@/lib/offers";
+import { MemberExtrasPanel } from "@/components/MemberExtras";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +48,11 @@ export default async function AccountPage() {
     }),
   ]);
   const guestPasses = availableGuestPasses(activeMemberships);
-  const [saunaSettings, sauna] = await Promise.all([getSaunaSettings(), saunaUsage(user.id)]);
+  const [saunaSettings, sauna, extras] = await Promise.all([
+    getSaunaSettings(),
+    saunaUsage(user.id),
+    memberExtrasFor(user.id),
+  ]);
   const showSauna =
     saunaSettings.enabled || sauna.upcoming.length > 0 || sauna.history.length > 0;
 
@@ -169,6 +175,12 @@ export default async function AccountPage() {
           </div>
         )}
       </div>
+
+      {(extras.addOns.length > 0 || extras.offers.length > 0) && (
+        <div className="mt-6">
+          <MemberExtrasPanel extras={extras} title="Member add-ons & special prices" />
+        </div>
+      )}
 
       {showSauna && (
         <div className="mt-6">

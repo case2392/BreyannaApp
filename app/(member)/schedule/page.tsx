@@ -18,6 +18,8 @@ import { GuestBookButton } from "@/components/GuestBookButton";
 import { availableGuestPasses, bonusUsedInMonth } from "@/lib/booking";
 import { studioNow } from "@/lib/time";
 import { activeSale } from "@/lib/sale";
+import { memberExtrasFor } from "@/lib/offers";
+import { MemberExtrasPanel } from "@/components/MemberExtras";
 
 export const dynamic = "force-dynamic";
 
@@ -289,6 +291,7 @@ export default async function SchedulePage({
   searchParams: { view?: string; w?: string };
 }) {
   const user = (await getCurrentUser())!;
+  const extras = await memberExtrasFor(user.id);
   const now = studioNow();
 
   const view = searchParams.view === "list" ? "list" : "week";
@@ -347,6 +350,7 @@ export default async function SchedulePage({
         </div>
         <Toggle view={view} weekOffset={weekOffset} />
       </div>
+      <MemberExtrasPanel extras={extras} category="CLASS" compact />
 
       {pastDueCount > 0 && (
         <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
