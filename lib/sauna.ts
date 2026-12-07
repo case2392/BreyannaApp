@@ -13,8 +13,11 @@ import {
   type SaunaSettings,
   bookableDays,
   dayKey,
+  checkStart,
+  clockLabel,
   dayLabelLong,
-  daySlots,
+  daySummary,
+  nextFreeStart,
   normalizeSaunaSettings,
   rangeLabel,
 } from "./saunaShared";
@@ -32,7 +35,7 @@ export async function getSaunaSettings(): Promise<SaunaSettings> {
 }
 
 export async function saveSaunaSettings(s: SaunaSettings) {
-  const value = JSON.stringify(normalizeSaunaSettings(s));
+  const value = JSON.stringify({ ...normalizeSaunaSettings(s), version: 2 });
   await prisma.appSetting.upsert({
     where: { key: KEY },
     create: { key: KEY, value },
@@ -151,10 +154,18 @@ export async function saunaAvailability(
   const from = new Date(`${days[0]}T00:00:00Z`);
   const to = new Date(new Date(`${days[days.length - 1]}T00:00:00Z`).getTime() + 24 * 60 * MIN);
   const busy = await busyBetween(from, to, userId);
-  return days.map((day) => ({
-    day,
-    slots: daySlots(day, s, busy, now, opts),
-  }));
+  return days.map((day) => {
+    const dayStart = new Date(`${day}T00:00:00Z`).getTime();
+    const dayEnd = dayStart + 24 * 60 * MIN;
+    return {
+      day,
+      ...daySummary(day, s, busy, now, opts.ignoreNotice),
+      // Everything near this day, so the booking screen can check any time.
+      busy: busy.filter(
+        (b) => b.startsAt.getTime() < dayEnd + 3 * 60 * MIN && b.endsAt.getTime() > dayStart - 3 * 60 * MIN
+      ),
+    };
+  });
 }
 
 export type SaunaBookInput = {
@@ -185,29 +196,30 @@ export async function bookSauna(
   let people = Math.min(s.maxPeople, Math.max(1, Math.round(input.people ?? 1)));
   const privacy: "PRIVATE" | "OPEN" = input.privacy === "OPEN" ? "OPEN" : "PRIVATE";
 
-  // Must be a real, open slot.
-  const [avail] = await saunaAvailability(s, input.userId, {
-    days: [day],
+  // Any start time inside open hours works, as long as it keeps clear of
+  // other sessions (with the gap between) — or joins an open session that
+  // starts at exactly that time.
+  const nowStudio = studioNow();
+  const dayStartMs = new Date(`${day}T00:00:00Z`).getTime();
+  const busy = await busyBetween(
+    new Date(dayStartMs),
+    new Date(dayStartMs + 24 * 60 * MIN),
+    input.userId
+  );
+  const check = checkStart(start, s, busy, nowStudio, {
+    privacy,
+    people,
     ignoreNotice: input.staff,
   });
-  const slot = avail?.slots.find((x) => x.start.getTime() === start.getTime());
-  if (!slot) return { ok: false, error: "That time isn't available — please pick another." };
-  if (slot.status === "mine") return { ok: false, error: "You already have this time booked." };
-  if (slot.status === "taken" || slot.status === "blocked")
-    return { ok: false, error: "Sorry — that time was just taken. Please pick another." };
-  if (slot.status === "past")
-    return { ok: false, error: "That time is too soon to book — please pick a later one." };
-  if (slot.status === "shared" && privacy === "PRIVATE")
+  if (!check.ok) {
+    const next = check.mine ? null : nextFreeStart(start, s, busy, nowStudio, input.staff);
     return {
       ok: false,
-      error: "Someone's already in an open session at this time — you can join it, or pick an empty time to book privately.",
+      error: check.reason + (next ? ` The next open time that day is ${clockLabel(next)}.` : ""),
     };
-  if (privacy === "OPEN" && people > slot.spotsLeft)
-    return {
-      ok: false,
-      error: `Only ${slot.spotsLeft} spot${slot.spotsLeft === 1 ? "" : "s"} left in this open session.`,
-    };
-  people = Math.min(people, privacy === "OPEN" ? slot.spotsLeft : s.maxPeople);
+  }
+  if (check.joining && privacy !== "OPEN")
+    return { ok: false, error: "That time is an open session — join it as an open session." };
   if (!input.staff) {
     const now = studioNow();
     const last = new Date(`${dayKey(now)}T00:00:00Z`).getTime() + s.bookAheadDays * 24 * 60 * MIN;

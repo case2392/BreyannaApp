@@ -5,14 +5,35 @@ import { useRouter } from "next/navigation";
 import { bookMySauna } from "@/app/actions/sauna";
 import { BuyButton } from "@/components/BuyButton";
 import { PriceTag } from "@/components/PriceTag";
+import {
+  type Busy,
+  type SaunaSettings,
+  checkStart,
+  clockLabel,
+  nextFreeStart,
+  rangeLabel,
+} from "@/lib/saunaShared";
 
 export type SaunaDay = {
   day: string;
   weekday: string; // "Sat"
   date: string; // "Nov 28"
   relative: string | null; // "Today" / "Tomorrow"
-  slots: { start: string; label: string; range: string; status: string; spotsLeft: number }[];
+  hours: string[]; // ["6:00 – 9:00 AM", "4:00 – 8:00 PM"]
+  sessions: {
+    start: string;
+    range: string;
+    privacy: "OPEN" | "PRIVATE";
+    spotsLeft: number;
+    mine: boolean;
+    joinable: boolean;
+  }[];
+  suggestions: { start: string; label: string }[];
+  busy: { s: string; e: string; mine?: boolean; blocked?: boolean; people?: number; privacy?: string }[];
 };
+
+const toBusy = (d: SaunaDay): Busy[] =>
+  d.busy.map((b) => ({ ...b, startsAt: new Date(b.s), endsAt: new Date(b.e) }));
 
 export type SaunaPlanOption = {
   id: string;
@@ -41,6 +62,8 @@ export function SaunaBooker({
   cancelHours,
   initialSlot,
   justPurchased,
+  rules,
+  nowIso,
 }: {
   days: SaunaDay[];
   access: SaunaAccess;
@@ -52,38 +75,79 @@ export function SaunaBooker({
   cancelHours: number;
   initialSlot: string | null;
   justPurchased: boolean;
+  // Sauna hours/rules and the studio's "now", to check any typed time.
+  rules: SaunaSettings;
+  nowIso: string;
 }) {
   const router = useRouter();
-  const firstOpenDay =
-    days.find((d) => d.slots.some((s) => s.status === "open" || s.status === "shared"))?.day ??
-    days[0]?.day;
-  const initialDay =
-    (initialSlot && days.find((d) => d.slots.some((s) => s.start === initialSlot))?.day) ||
-    firstOpenDay;
+  const now = useMemo(() => new Date(nowIso), [nowIso]);
+  const openCount = (d: SaunaDay) => d.suggestions.length + d.sessions.filter((x) => x.joinable).length;
+  const firstOpenDay = days.find((d) => openCount(d) > 0)?.day ?? days[0]?.day;
+  const initialDay = (initialSlot && days.find((d) => initialSlot.startsWith(d.day))?.day) || firstOpenDay;
   const [day, setDay] = useState(initialDay);
-  const [slot, setSlot] = useState<string | null>(
-    initialSlot &&
-      days.some((d) =>
-        d.slots.some((s) => s.start === initialSlot && (s.status === "open" || s.status === "shared"))
-      )
-      ? initialSlot
-      : null
-  );
+  const [slot, setSlot] = useState<string | null>(initialSlot);
+  const [typed, setTyped] = useState("");
   const [people, setPeople] = useState(1);
-  // Private or open — asked for an empty time; joining is always open.
+  // Private or open — asked for a new session; joining is always open.
   const [privacy, setPrivacy] = useState<"PRIVATE" | "OPEN" | null>(null);
   const [guestNames, setGuestNames] = useState("");
   const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const [pending, start] = useTransition();
   const panelRef = useRef<HTMLDivElement>(null);
 
   const current = days.find((d) => d.day === day);
-  const chosen = useMemo(
-    () => days.flatMap((d) => d.slots.map((s) => ({ ...s, d }))).find((s) => s.start === slot),
-    [days, slot]
-  );
+
+  // The chosen time, re-checked against the day's bookings.
+  const chosen = useMemo(() => {
+    if (!slot) return null;
+    const d = days.find((x) => slot.startsWith(x.day));
+    if (!d) return null;
+    const startDate = new Date(slot);
+    const r = checkStart(startDate, rules, toBusy(d), now, { privacy: "OPEN" });
+    const asNew = checkStart(startDate, rules, toBusy(d), now, { privacy: "PRIVATE" });
+    if (!r.ok && !asNew.ok) return null;
+    const joining = r.ok && r.joining;
+    const end = new Date(startDate.getTime() + rules.sessionMinutes * 60000);
+    return {
+      start: slot,
+      d,
+      range: rangeLabel(startDate, end),
+      joining,
+      spotsLeft: r.ok ? r.spotsLeft : rules.capacity,
+    };
+  }, [slot, days, rules, now]);
+
+  // Live check of a typed time ("7:20").
+  const typedCheck = useMemo(() => {
+    if (!typed || !current) return null;
+    const startDate = new Date(`${current.day}T${typed}:00Z`);
+    if (isNaN(startDate.getTime())) return null;
+    const busy = toBusy(current);
+    const r = checkStart(startDate, rules, busy, now, { privacy: "OPEN" });
+    const asNew = checkStart(startDate, rules, busy, now, { privacy: "PRIVATE" });
+    const ok = asNew.ok || (r.ok && r.joining);
+    const end = new Date(startDate.getTime() + rules.sessionMinutes * 60000);
+    const next = ok ? null : nextFreeStart(startDate, rules, busy, now);
+    return {
+      ok,
+      iso: startDate.toISOString(),
+      range: rangeLabel(startDate, end),
+      joining: !asNew.ok && r.ok && r.joining,
+      reason: ok ? "" : (asNew.ok ? "" : (asNew as any).reason),
+      next: next ? { iso: next.toISOString(), label: clockLabel(next) } : null,
+    };
+  }, [typed, current, rules, now]);
+
+  function choose(iso: string) {
+    setSlot(iso);
+    setPrivacy(null);
+    setPeople(1);
+    setError(null);
+    setBooked(null);
+  }
 
   // Bring the confirm step into view when a time is picked.
   useEffect(() => {
@@ -91,7 +155,7 @@ export function SaunaBooker({
   }, [slot]);
 
   // Joining someone's open session vs. booking an empty time.
-  const joining = chosen?.status === "shared";
+  const joining = Boolean(chosen?.joining);
   const maxHere = joining ? Math.min(maxPeople, chosen?.spotsLeft ?? 1) : maxPeople;
   const needPrivacyChoice = Boolean(chosen) && !joining && privacy === null;
 
@@ -144,7 +208,7 @@ export function SaunaBooker({
     });
   }
 
-  if (days.every((d) => d.slots.length === 0)) {
+  if (days.every((d) => d.hours.length === 0)) {
     return (
       <div className="card p-6 text-center text-sm text-ink-500">
         No sauna times are open in the next few days. Check back soon!
@@ -176,7 +240,7 @@ export function SaunaBooker({
       </h2>
       <div className="scroll-nav -mx-4 gap-2 px-4 pb-2">
         {days.map((d) => {
-          const open = d.slots.filter((s) => s.status === "open" || s.status === "shared").length;
+          const open = openCount(d);
           const active = d.day === day;
           return (
             <button
@@ -185,6 +249,8 @@ export function SaunaBooker({
               onClick={() => {
                 setDay(d.day);
                 setSlot(null);
+                setTyped("");
+                setShowAll(false);
                 setError(null);
               }}
               aria-pressed={active}
@@ -201,7 +267,7 @@ export function SaunaBooker({
               </span>
               <span className="text-sm font-semibold">{d.date}</span>
               <span className={`mt-0.5 text-[10px] ${active ? "text-white/85" : ""}`}>
-                {d.slots.length === 0 ? "Closed" : open === 0 ? "Full" : `${open} open`}
+                {d.hours.length === 0 ? "Closed" : open === 0 ? "Full" : "Open"}
               </span>
             </button>
           );
@@ -212,65 +278,144 @@ export function SaunaBooker({
       <h2 className="mb-2 mt-5 text-sm font-semibold uppercase tracking-wide text-ink-500">
         2. Pick a time
       </h2>
-      {current && current.slots.filter((s) => s.status !== "past").length > 0 ? (
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-          {current.slots
-            .filter((s) => s.status !== "past")
-            .map((s) => {
-              const isOpen = s.status === "open" || s.status === "shared";
-              const shared = s.status === "shared";
-              const mine = s.status === "mine";
-              const selected = s.start === slot;
-              return (
-                <button
-                  key={s.start}
-                  type="button"
-                  disabled={!isOpen}
-                  onClick={() => {
-                    setSlot(s.start);
-                    setPrivacy(null);
-                    setPeople(1);
-                    setError(null);
-                    setBooked(null);
-                  }}
-                  aria-pressed={selected}
-                  className={`rounded-xl border px-2 py-2.5 text-sm font-semibold transition ${
-                    selected
-                      ? "border-brand-600 bg-brand-600 text-white shadow-btn"
-                      : mine
-                      ? "border-green-300 bg-green-50 text-green-800"
-                      : shared
-                      ? "border-clay-300 bg-clay-100/60 text-ink-800 hover:border-brand-400"
-                      : isOpen
-                      ? "border-ink-200 bg-white text-ink-800 hover:border-brand-400 hover:bg-brand-50"
-                      : "cursor-not-allowed border-ink-100 bg-ink-50 text-ink-400 line-through"
-                  }`}
-                >
-                  {s.label}
-                  {mine && <span className="block text-[10px] font-medium no-underline">Yours ✓</span>}
-                  {shared && (
-                    <span className={`block text-[10px] font-medium ${selected ? "text-white/90" : "text-ink-600"}`}>
-                      Open · {s.spotsLeft} spot{s.spotsLeft === 1 ? "" : "s"} left
-                    </span>
-                  )}
-                  {!isOpen && !mine && (
-                    <span className="sr-only"> — {s.status === "blocked" ? "unavailable" : "booked"}</span>
-                  )}
-                </button>
-              );
-            })}
-        </div>
-      ) : (
+      {!current || current.hours.length === 0 ? (
         <p className="rounded-xl bg-ink-50 px-4 py-3 text-sm text-ink-500">
-          {current?.slots.length ? "No more times today — try another day." : "The sauna is closed this day."}
+          The sauna is closed this day.
         </p>
-      )}
+      ) : (
+        <div className="space-y-4">
+          <p className="text-sm text-ink-600">
+            <b>Open</b> {current.hours.join(" · ")} · {rules.sessionMinutes}-minute sessions
+          </p>
 
-      {current && current.slots.some((s) => s.status === "shared") && (
-        <p className="mt-2 text-xs text-ink-500">
-          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-clay-300 bg-clay-100" />
-          Open sessions — another member is going; join them if there&apos;s room.
-        </p>
+          {current.sessions.some((x) => x.joinable) && (
+            <div>
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">
+                🤝 Join an open session
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {current.sessions
+                  .filter((x) => x.joinable)
+                  .map((x) => (
+                    <button
+                      key={x.start}
+                      type="button"
+                      onClick={() => choose(x.start)}
+                      aria-pressed={slot === x.start}
+                      className={`rounded-xl border px-3 py-2 text-left text-sm font-semibold transition ${
+                        slot === x.start
+                          ? "border-brand-600 bg-brand-600 text-white"
+                          : "border-clay-300 bg-clay-100/60 text-ink-800 hover:border-brand-400"
+                      }`}
+                    >
+                      {x.range}
+                      <span className={`block text-[11px] font-medium ${slot === x.start ? "text-white/90" : "text-ink-600"}`}>
+                        Open · {x.spotsLeft} spot{x.spotsLeft === 1 ? "" : "s"} left
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">
+              Available start times
+            </p>
+            {current.suggestions.length === 0 ? (
+              <p className="text-sm text-ink-500">No more open times this day — try another day.</p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                {(showAll ? current.suggestions : current.suggestions.slice(0, 12)).map((x) => {
+                  const selected = slot === x.start;
+                  return (
+                    <button
+                      key={x.start}
+                      type="button"
+                      onClick={() => choose(x.start)}
+                      aria-pressed={selected}
+                      className={`rounded-xl border px-2 py-2.5 text-sm font-semibold transition ${
+                        selected
+                          ? "border-brand-600 bg-brand-600 text-white shadow-btn"
+                          : "border-ink-200 bg-white text-ink-800 hover:border-brand-400 hover:bg-brand-50"
+                      }`}
+                    >
+                      {x.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {current.suggestions.length > 12 && (
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                className="mt-2 text-xs font-medium text-brand-600 hover:underline"
+              >
+                {showAll ? "Show fewer" : `Show all ${current.suggestions.length} times`}
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-ink-200 bg-white p-3">
+            <label className="text-sm font-medium text-ink-800" htmlFor="sauna-own-time">
+              Or pick your own start time
+            </label>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <input
+                id="sauna-own-time"
+                type="time"
+                step={60}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                className="input w-36"
+              />
+              {typedCheck?.ok && (
+                <button type="button" onClick={() => choose(typedCheck.iso)} className="btn-primary text-sm">
+                  Choose {typedCheck.range}
+                </button>
+              )}
+            </div>
+            {typedCheck && (
+              <p className={`mt-1.5 text-sm ${typedCheck.ok ? "text-green-700" : "text-red-600"}`} role="status">
+                {typedCheck.ok
+                  ? typedCheck.joining
+                    ? `✓ ${typedCheck.range} — that's an open session you can join.`
+                    : `✓ ${typedCheck.range} is free.`
+                  : `✕ ${typedCheck.reason}`}
+                {!typedCheck.ok && typedCheck.next && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTyped(typedCheck.next!.iso.slice(11, 16));
+                        choose(typedCheck.next!.iso);
+                      }}
+                      className="font-semibold text-brand-700 underline"
+                    >
+                      Next open time: {typedCheck.next.label}
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
+            <p className="mt-1 text-xs text-ink-500">
+              Any time within open hours works — we keep {rules.bufferMinutes} minutes between
+              sessions.
+            </p>
+          </div>
+
+          {current.sessions.some((x) => !x.joinable) && (
+            <p className="text-xs text-ink-500">
+              Already booked:{" "}
+              {current.sessions
+                .filter((x) => !x.joinable)
+                .map((x) => `${x.range}${x.mine ? " (yours)" : ""}`)
+                .join(" · ")}
+            </p>
+          )}
+        </div>
       )}
 
       {/* Confirm */}

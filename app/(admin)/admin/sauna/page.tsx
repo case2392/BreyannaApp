@@ -250,7 +250,7 @@ export default async function AdminSaunaPage() {
                 included: credits.get(m.id)?.included ?? null,
               }))}
               days={availability
-                .filter((d) => d.slots.length > 0)
+                .filter((d) => d.windows.length > 0)
                 .map((d) => ({
                   day: d.day,
                   label: new Date(`${d.day}T00:00:00Z`).toLocaleDateString("en-US", {
@@ -259,17 +259,19 @@ export default async function AdminSaunaPage() {
                     day: "numeric",
                     timeZone: "UTC",
                   }),
-                  slots: d.slots
-                    .filter((x) => x.status !== "past")
-                    .map((x) => ({
-                      start: x.start.toISOString(),
-                      label: clockLabel(x.start),
-                      open: x.status === "open" || x.status === "shared",
-                      note:
-                        x.status === "shared"
-                          ? `open session, ${x.spotsLeft} spot${x.spotsLeft === 1 ? "" : "s"} left`
-                          : undefined,
+                  hours: d.windows.map((w) => rangeLabel(w.start, w.end)).join(" · "),
+                  options: [
+                    ...d.sessions
+                      .filter((x) => x.joinable)
+                      .map((x) => ({
+                        time: x.start.toISOString().slice(11, 16),
+                        label: `${clockLabel(x.start)} (open session, ${x.spotsLeft} left)`,
+                      })),
+                    ...d.suggestions.map((x) => ({
+                      time: x.toISOString().slice(11, 16),
+                      label: clockLabel(x),
                     })),
+                  ],
                 }))}
             />
           </section>

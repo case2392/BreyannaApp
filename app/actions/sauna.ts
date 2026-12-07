@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isStaff } from "@/lib/auth";
 import { bookSauna, cancelSauna, getSaunaSettings, saveSaunaSettings } from "@/lib/sauna";
-import { DAY_NAMES, normalizeSaunaSettings } from "@/lib/saunaShared";
+import { DAY_NAMES, MAX_WINDOWS, normalizeSaunaSettings } from "@/lib/saunaShared";
 
 async function requireStaff() {
   const user = await getCurrentUser();
@@ -47,7 +47,13 @@ export async function cancelMySauna(bookingId: string) {
 
 export async function saveSaunaSettingsForm(_prev: unknown, formData: FormData) {
   await requireStaff();
-  const current = await getSaunaSettings();
+  // Up to 4 open-hours windows per day: win-<day>-<n>-open / -close.
+  const rawHours = DAY_NAMES.map((_, i) => ({
+    windows: Array.from({ length: MAX_WINDOWS }, (_, n) => ({
+      open: String(formData.get(`win-${i}-${n}-open`) || ""),
+      close: String(formData.get(`win-${i}-${n}-close`) || ""),
+    })).filter((w) => w.open && w.close),
+  }));
   const next = normalizeSaunaSettings({
     enabled: formData.get("enabled") === "on",
     name: formData.get("name"),
@@ -61,15 +67,19 @@ export async function saveSaunaSettingsForm(_prev: unknown, formData: FormData) 
     cancelHours: formData.get("cancelHours"),
     dailyLimit: formData.get("dailyLimit"),
     guidelines: formData.get("guidelines"),
-    hours: DAY_NAMES.map((_, i) => ({
-      closed: formData.get(`closed-${i}`) === "on",
-      open: String(formData.get(`open-${i}`) || current.hours[i].open),
-      close: String(formData.get(`close-${i}`) || current.hours[i].close),
-    })),
+    hours: rawHours,
   });
-  for (const [i, h] of next.hours.entries()) {
-    if (!h.closed && h.open >= h.close)
-      return { error: `${DAY_NAMES[i]}: closing time must be after opening time.` };
+  // Check each day's windows: end after start, and no two overlapping.
+  for (const [i, raw] of rawHours.entries()) {
+    for (const w of raw.windows) {
+      if (w.open >= w.close)
+        return { error: `${DAY_NAMES[i]}: each closing time must be after its opening time.` };
+    }
+    const sorted = [...raw.windows].sort((a, b) => a.open.localeCompare(b.open));
+    for (let k = 1; k < sorted.length; k++) {
+      if (sorted[k].open < sorted[k - 1].close)
+        return { error: `${DAY_NAMES[i]}: two of the time windows overlap.` };
+    }
   }
   await saveSaunaSettings(next);
   refresh();

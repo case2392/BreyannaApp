@@ -11,7 +11,7 @@ import {
   staffBookSauna,
   staffCancelSauna,
 } from "@/app/actions/sauna";
-import { DAY_NAMES, type SaunaSettings } from "@/lib/saunaShared";
+import { DAY_NAMES, MAX_WINDOWS, type SaunaSettings } from "@/lib/saunaShared";
 
 function Submit({ label, pendingLabel = "Saving…" }: { label: string; pendingLabel?: string }) {
   const { pending } = useFormStatus();
@@ -65,7 +65,25 @@ function Num({
 
 export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
   const [state, action] = useFormState(saveSaunaSettingsForm, {} as { ok?: boolean; error?: string });
-  const [closed, setClosed] = useState(settings.hours.map((h) => h.closed));
+  // Each day: up to 4 open-hours windows (none = closed).
+  const [hours, setHours] = useState(settings.hours.map((h) => h.windows.map((w) => ({ ...w }))));
+  const setWin = (day: number, n: number, key: "open" | "close", value: string) =>
+    setHours((all) =>
+      all.map((list, i) => (i === day ? list.map((w, j) => (j === n ? { ...w, [key]: value } : w)) : list))
+    );
+  const addWin = (day: number) =>
+    setHours((all) =>
+      all.map((list, i) => {
+        if (i !== day || list.length >= MAX_WINDOWS) return list;
+        const last = list[list.length - 1];
+        // Start a new window an hour after the last one ends, by default.
+        const startH = last ? Math.min(22, Number(last.close.slice(0, 2)) + 1) : 9;
+        const pad = (n: number) => String(n).padStart(2, "0");
+        return [...list, { open: `${pad(startH)}:00`, close: `${pad(Math.min(23, startH + 2))}:00` }];
+      })
+    );
+  const removeWin = (day: number, n: number) =>
+    setHours((all) => all.map((list, i) => (i === day ? list.filter((_, j) => j !== n) : list)));
   return (
     <form action={action} className="space-y-5">
       <label className="flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50 p-3">
@@ -151,44 +169,59 @@ export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
         <legend className="label">Sauna hours</legend>
         <div className="divide-y divide-ink-100 rounded-xl border border-ink-200">
           {DAY_NAMES.map((d, i) => (
-            <div key={d} className="flex flex-wrap items-center gap-3 px-3 py-2">
-              <span className="w-24 text-sm font-medium">{d}</span>
-              <label className="flex items-center gap-1.5 text-xs text-ink-600">
-                <input
-                  type="checkbox"
-                  name={`closed-${i}`}
-                  checked={closed[i]}
-                  onChange={(e) =>
-                    setClosed((c) => c.map((v, j) => (j === i ? e.target.checked : v)))
-                  }
-                />
-                Closed
-              </label>
-              {!closed[i] && (
-                <span className="flex items-center gap-2 text-sm">
-                  <input
-                    type="time"
-                    name={`open-${i}`}
-                    defaultValue={settings.hours[i].open}
-                    className="input w-32 px-2 py-1.5"
-                    aria-label={`${d} opens`}
-                  />
-                  to
-                  <input
-                    type="time"
-                    name={`close-${i}`}
-                    defaultValue={settings.hours[i].close}
-                    className="input w-32 px-2 py-1.5"
-                    aria-label={`${d} closes`}
-                  />
-                </span>
-              )}
+            <div key={d} className="flex flex-wrap items-start gap-3 px-3 py-2.5">
+              <span className="w-24 pt-1.5 text-sm font-medium">{d}</span>
+              <div className="flex-1 space-y-1.5">
+                {hours[i].length === 0 && (
+                  <span className="inline-block pt-1.5 text-sm text-ink-500">Closed</span>
+                )}
+                {hours[i].map((w, n) => (
+                  <span key={n} className="flex flex-wrap items-center gap-2 text-sm">
+                    <input
+                      type="time"
+                      name={`win-${i}-${n}-open`}
+                      value={w.open}
+                      onChange={(e) => setWin(i, n, "open", e.target.value)}
+                      className="input w-32 px-2 py-1.5"
+                      aria-label={`${d} window ${n + 1} opens`}
+                    />
+                    to
+                    <input
+                      type="time"
+                      name={`win-${i}-${n}-close`}
+                      value={w.close}
+                      onChange={(e) => setWin(i, n, "close", e.target.value)}
+                      className="input w-32 px-2 py-1.5"
+                      aria-label={`${d} window ${n + 1} closes`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeWin(i, n)}
+                      className="text-xs font-medium text-ink-500 hover:text-red-600"
+                      aria-label={`Remove ${d} window ${n + 1}`}
+                    >
+                      ✕ Remove
+                    </button>
+                  </span>
+                ))}
+                {hours[i].length < MAX_WINDOWS && (
+                  <button
+                    type="button"
+                    onClick={() => addWin(i)}
+                    className="text-xs font-medium text-brand-600 hover:underline"
+                  >
+                    + Add {hours[i].length === 0 ? "open hours" : "another time window"}
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
         <p className="mt-1 text-xs text-ink-500">
-          Time slots are made automatically: session length + time between, starting
-          at opening. The last session ends by closing time.
+          Up to {MAX_WINDOWS} time windows a day (e.g. 6–9 AM, 11 AM–1 PM, 4–8 PM). Members can
+          start a session at any time inside a window, as long as it ends by the window&apos;s
+          closing time and keeps the time-between-sessions gap from other bookings. Remove
+          every window to close the sauna that day.
         </p>
       </fieldset>
 
@@ -218,7 +251,9 @@ export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
 export type AdminSlotDay = {
   day: string;
   label: string;
-  slots: { start: string; label: string; open: boolean; note?: string }[];
+  hours: string; // "6:00 – 9:00 AM · 4:00 – 8:00 PM"
+  // Suggested start times ("HH:MM") and open sessions to join.
+  options: { time: string; label: string }[];
 };
 
 export function SaunaStaffBookForm({
@@ -237,7 +272,8 @@ export function SaunaStaffBookForm({
   maxPeople: number;
 }) {
   const ref = useRef<HTMLFormElement>(null);
-  const [day, setDay] = useState(days.find((d) => d.slots.some((s) => s.open))?.day ?? days[0]?.day);
+  const [day, setDay] = useState(days.find((d) => d.options.length > 0)?.day ?? days[0]?.day);
+  const [time, setTime] = useState("");
   const [memberId, setMemberId] = useState("");
   const [state, action] = useFormState(
     async (prev: unknown, fd: FormData) => {
@@ -296,7 +332,10 @@ export function SaunaStaffBookForm({
             id="sauna-book-day"
             className="input"
             value={day}
-            onChange={(e) => setDay(e.target.value)}
+            onChange={(e) => {
+              setDay(e.target.value);
+              setTime("");
+            }}
           >
             {days.map((d) => (
               <option key={d.day} value={d.day}>
@@ -307,19 +346,48 @@ export function SaunaStaffBookForm({
         </div>
         <div>
           <label className="label" htmlFor="sauna-book-time">
-            Time
+            Start time
           </label>
-          <select id="sauna-book-time" name="startsAt" className="input" required key={day}>
-            <option value="">Choose…</option>
-            {current?.slots.map((s) => (
-              <option key={s.start} value={s.start} disabled={!s.open}>
-                {s.label}
-                {s.open ? (s.note ? ` (${s.note})` : "") : " (taken)"}
-              </option>
+          <input
+            id="sauna-book-time"
+            type="time"
+            step={60}
+            list={`sauna-times-${day}`}
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            className="input"
+            required
+          />
+          <datalist id={`sauna-times-${day}`}>
+            {current?.options.map((o) => (
+              <option key={o.time} value={o.time} label={o.label} />
             ))}
-          </select>
+          </datalist>
+          <input type="hidden" name="startsAt" value={day && time ? `${day}T${time}:00.000Z` : ""} />
         </div>
       </div>
+      {current && (
+        <p className="-mt-1 text-xs text-ink-500">
+          Open {current.hours || "— closed this day"}.
+          {current.options.length > 0 && (
+            <>
+              {" "}Free starts:{" "}
+              {current.options.slice(0, 8).map((o, i) => (
+                <button
+                  key={o.time}
+                  type="button"
+                  onClick={() => setTime(o.time)}
+                  className="font-medium text-brand-700 underline-offset-2 hover:underline"
+                >
+                  {i > 0 ? ", " : ""}
+                  {o.label}
+                </button>
+              ))}
+              {current.options.length > 8 ? "…" : ""}
+            </>
+          )}
+        </p>
+      )}
       {maxPeople > 1 && (
         <div className="grid grid-cols-2 gap-3">
           <div>

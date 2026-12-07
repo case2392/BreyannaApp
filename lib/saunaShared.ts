@@ -4,7 +4,11 @@
 // Times are naive studio wall-clock values held in a Date's UTC fields, like
 // class times (see lib/time.ts).
 
-export type SaunaDayHours = { closed: boolean; open: string; close: string };
+// Up to 4 open-hours windows a day (e.g. 6–9 AM, 11 AM–1 PM, 4–8 PM). No
+// windows = closed that day.
+export type SaunaWindow = { open: string; close: string };
+export type SaunaDayHours = { windows: SaunaWindow[] };
+export const MAX_WINDOWS = 4;
 
 export type SaunaSettings = {
   enabled: boolean;
@@ -54,15 +58,15 @@ export const DEFAULT_SAUNA_SETTINGS: SaunaSettings = {
   description:
     "Unwind in our Sunlighten mPulse Discover full-spectrum infrared sauna. Book a private session just for you, or an open session other members can join.",
   sessionMinutes: 30,
-  bufferMinutes: 15,
+  bufferMinutes: 5,
   hours: [
-    { closed: true, open: "12:00", close: "17:00" }, // Sun
-    { closed: false, open: "06:00", close: "20:00" },
-    { closed: false, open: "06:00", close: "20:00" },
-    { closed: false, open: "06:00", close: "20:00" },
-    { closed: false, open: "06:00", close: "20:00" },
-    { closed: false, open: "06:00", close: "20:00" },
-    { closed: false, open: "08:00", close: "14:00" }, // Sat
+    { windows: [] }, // Sun
+    { windows: [{ open: "06:00", close: "20:00" }] },
+    { windows: [{ open: "06:00", close: "20:00" }] },
+    { windows: [{ open: "06:00", close: "20:00" }] },
+    { windows: [{ open: "06:00", close: "20:00" }] },
+    { windows: [{ open: "06:00", close: "20:00" }] },
+    { windows: [{ open: "08:00", close: "14:00" }] }, // Sat
   ],
   maxPeople: 1,
   capacity: 4,
@@ -80,17 +84,31 @@ const clampInt = (v: unknown, min: number, max: number, dflt: number) => {
 const isClock = (v: unknown): v is string =>
   typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
+// One day's windows from saved settings (current format, or the older
+// single open/close format), cleaned up: valid, sorted, max 4.
+function normalizeDay(h: any, fallback: SaunaDayHours): SaunaDayHours {
+  if (!h || typeof h !== "object") return fallback;
+  let list: SaunaWindow[];
+  if (Array.isArray(h.windows)) list = h.windows;
+  else if (typeof h.closed === "boolean") list = h.closed ? [] : [{ open: h.open, close: h.close }];
+  else return fallback;
+  return {
+    windows: list
+      .filter((w) => w && isClock(w.open) && isClock(w.close) && w.open < w.close)
+      .map((w) => ({ open: w.open, close: w.close }))
+      .sort((a, b) => a.open.localeCompare(b.open))
+      .slice(0, MAX_WINDOWS),
+  };
+}
+
 // Fill in anything missing/invalid with defaults.
 export function normalizeSaunaSettings(raw: any): SaunaSettings {
   const d = DEFAULT_SAUNA_SETTINGS;
-  const hours = Array.from({ length: 7 }, (_, i) => {
-    const h = raw?.hours?.[i] ?? {};
-    return {
-      closed: typeof h.closed === "boolean" ? h.closed : d.hours[i].closed,
-      open: isClock(h.open) ? h.open : d.hours[i].open,
-      close: isClock(h.close) ? h.close : d.hours[i].close,
-    };
-  });
+  const hours = Array.from({ length: 7 }, (_, i) => normalizeDay(raw?.hours?.[i], d.hours[i]));
+  // Settings saved before flexible times used 15 min between sessions by
+  // default; the studio's rule is now 5.
+  const oldFormat = raw && raw.version !== 2;
+  const buffer = oldFormat && Number(raw?.bufferMinutes) === 15 ? 5 : raw?.bufferMinutes;
   return {
     enabled: Boolean(raw?.enabled),
     name: String(raw?.name ?? "").trim() || d.name,
@@ -99,7 +117,7 @@ export function normalizeSaunaSettings(raw: any): SaunaSettings {
       (String(raw?.description ?? "").trim() === OLD_DESCRIPTION ? "" : String(raw?.description ?? "").trim()) ||
       d.description,
     sessionMinutes: clampInt(raw?.sessionMinutes, 10, 180, d.sessionMinutes),
-    bufferMinutes: clampInt(raw?.bufferMinutes, 0, 120, d.bufferMinutes),
+    bufferMinutes: clampInt(buffer, 0, 120, d.bufferMinutes),
     hours,
     maxPeople: clampInt(raw?.maxPeople, 1, 8, d.maxPeople),
     capacity: clampInt(raw?.capacity, 1, 8, d.capacity),
@@ -118,23 +136,13 @@ export const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 
 const at = (day: string, clock: string) => new Date(`${day}T${clock}:00Z`);
 
-// Every bookable start time on a day, from the opening hours.
-export function slotStarts(day: string, s: SaunaSettings): Date[] {
+// "6:00 – 9:00 AM" style labels for a day's open hours.
+export function windowsFor(day: string, s: SaunaSettings): { start: Date; end: Date }[] {
   const dow = new Date(`${day}T00:00:00Z`).getUTCDay();
-  const h = s.hours[dow];
-  if (!h || h.closed) return [];
-  const open = at(day, h.open).getTime();
-  const close = at(day, h.close).getTime();
-  const step = (s.sessionMinutes + s.bufferMinutes) * MIN;
-  const out: Date[] = [];
-  for (let t = open; t + s.sessionMinutes * MIN <= close; t += step) out.push(new Date(t));
-  return out;
+  return (s.hours[dow]?.windows ?? []).map((w) => ({ start: at(day, w.open), end: at(day, w.close) }));
 }
 
-// open = empty (book private or open) · shared = an open session others can
-// join · taken = private or full.
-export type SlotStatus = "open" | "shared" | "taken" | "mine" | "past" | "blocked";
-
+// Something already in the sauna's calendar: a booking or a blocked-off time.
 export type Busy = {
   startsAt: Date;
   endsAt: Date;
@@ -144,40 +152,146 @@ export type Busy = {
   privacy?: string;
 };
 
-// Status of each slot on a day, given existing bookings and blocks.
-export function daySlots(
-  day: string,
+export type StartCheck =
+  | { ok: true; joining: boolean; spotsLeft: number }
+  | { ok: false; reason: string; mine?: boolean };
+
+const overlaps = (aS: number, aE: number, bS: number, bE: number) => aS < bE && bS < aE;
+
+// Can a session start at `start`? It must sit inside open hours, respect the
+// notice time, not touch a blocked time, and keep the gap between sessions —
+// unless it's joining an open session that starts at exactly this time.
+export function checkStart(
+  start: Date,
   s: SaunaSettings,
   busy: Busy[],
   now: Date,
-  opts: { ignoreNotice?: boolean } = {}
-): { start: Date; end: Date; status: SlotStatus; spotsLeft: number }[] {
-  const earliest = now.getTime() + (opts.ignoreNotice ? 0 : s.minNoticeMinutes * MIN);
-  const buffer = s.bufferMinutes * MIN;
-  return slotStarts(day, s).map((start) => {
-    const end = new Date(start.getTime() + s.sessionMinutes * MIN);
-    const hits = busy.filter(
-      (b) =>
-        start.getTime() < b.endsAt.getTime() + (b.blocked ? 0 : buffer) &&
-        b.startsAt.getTime() < end.getTime() + (b.blocked ? 0 : buffer)
-    );
-    // Bookings for exactly this session vs. anything else in the way (a
-    // block, or a booking at an odd time).
-    const same = hits.filter((b) => !b.blocked && b.startsAt.getTime() === start.getTime());
-    const other = hits.find((b) => b.blocked || b.startsAt.getTime() !== start.getTime());
-    const used = same.reduce((n, b) => n + (b.people ?? 1), 0);
-    const spotsLeft = Math.max(0, s.capacity - used);
+  opts: { privacy?: "PRIVATE" | "OPEN"; people?: number; ignoreNotice?: boolean } = {}
+): StartCheck {
+  const day = dayKey(start);
+  const sMs = start.getTime();
+  const eMs = sMs + s.sessionMinutes * MIN;
+  const gap = s.bufferMinutes * MIN;
+  const people = Math.max(1, opts.people ?? 1);
 
-    let status: SlotStatus;
-    if (same.some((b) => b.mine)) status = "mine";
-    else if (other?.blocked) status = "blocked";
-    else if (other) status = "taken";
-    else if (same.some((b) => (b.privacy ?? "PRIVATE") === "PRIVATE")) status = "taken";
-    else if (same.length === 0) status = "open";
-    else status = spotsLeft > 0 ? "shared" : "taken";
-    if ((status === "open" || status === "shared") && start.getTime() < earliest) status = "past";
-    return { start, end, status, spotsLeft: status === "open" ? s.capacity : spotsLeft };
-  });
+  const wins = windowsFor(day, s);
+  if (wins.length === 0) return { ok: false, reason: "The sauna is closed this day." };
+  if (!wins.some((w) => sMs >= w.start.getTime() && eMs <= w.end.getTime()))
+    return {
+      ok: false,
+      reason: `That's outside the sauna's hours — a ${s.sessionMinutes}-minute session has to start and finish within them.`,
+    };
+  if (sMs < now.getTime() + (opts.ignoreNotice ? 0 : s.minNoticeMinutes * MIN))
+    return {
+      ok: false,
+      reason:
+        sMs < now.getTime()
+          ? "That time has already passed."
+          : `Please book at least ${s.minNoticeMinutes} minutes ahead.`,
+    };
+  if (busy.some((b) => b.blocked && overlaps(sMs, eMs, b.startsAt.getTime(), b.endsAt.getTime())))
+    return { ok: false, reason: "The sauna isn't available then." };
+
+  const bookings = busy.filter((b) => !b.blocked);
+  const same = bookings.filter((b) => b.startsAt.getTime() === sMs);
+  if (same.some((b) => b.mine)) return { ok: false, reason: "You already have this time booked.", mine: true };
+
+  const clash = bookings.find(
+    (b) =>
+      b.startsAt.getTime() !== sMs &&
+      overlaps(sMs - gap, eMs + gap, b.startsAt.getTime(), b.endsAt.getTime())
+  );
+  if (clash)
+    return {
+      ok: false,
+      reason: `That overlaps a session from ${rangeLabel(clash.startsAt, clash.endsAt)} (with ${s.bufferMinutes} minutes between sessions).`,
+    };
+
+  if (same.length > 0) {
+    if (same.some((b) => (b.privacy ?? "PRIVATE") === "PRIVATE"))
+      return { ok: false, reason: "Someone has the sauna privately at that time." };
+    if (opts.privacy === "PRIVATE")
+      return {
+        ok: false,
+        reason: "There's an open session at that time — you can join it, or pick another time to book privately.",
+      };
+    const left = s.capacity - same.reduce((n, b) => n + (b.people ?? 1), 0);
+    if (left < people)
+      return {
+        ok: false,
+        reason: left > 0 ? `Only ${left} spot${left === 1 ? "" : "s"} left in that open session.` : "That open session is full.",
+      };
+    return { ok: true, joining: true, spotsLeft: left };
+  }
+  return { ok: true, joining: false, spotsLeft: s.capacity };
+}
+
+// The first time at or after `from` (in 5-minute steps) on the same day where
+// a new session fits.
+export function nextFreeStart(from: Date, s: SaunaSettings, busy: Busy[], now: Date, ignoreNotice = false): Date | null {
+  const day = dayKey(from);
+  const wins = windowsFor(day, s);
+  const step = 5 * MIN;
+  let t = Math.ceil(from.getTime() / step) * step;
+  const last = Math.max(0, ...wins.map((w) => w.end.getTime()));
+  for (; t <= last; t += step) {
+    const d = new Date(t);
+    if (dayKey(d) !== day) break;
+    const r = checkStart(d, s, busy, now, { privacy: "PRIVATE", ignoreNotice });
+    if (r.ok) return d;
+  }
+  return null;
+}
+
+// A day at a glance: open hours, the sessions already booked (so open ones
+// can be joined), and handy suggested start times.
+export function daySummary(day: string, s: SaunaSettings, busy: Busy[], now: Date, ignoreNotice = false) {
+  const windows = windowsFor(day, s);
+  const dayStart = new Date(`${day}T00:00:00Z`).getTime();
+  const dayEnd = dayStart + 24 * 60 * MIN;
+  const today = busy.filter((b) => b.startsAt.getTime() < dayEnd && b.endsAt.getTime() > dayStart);
+
+  // Booked sessions, grouped by start time.
+  const groups = new Map<number, Busy[]>();
+  for (const b of today.filter((x) => !x.blocked)) {
+    const k = b.startsAt.getTime();
+    groups.set(k, [...(groups.get(k) ?? []), b]);
+  }
+  const sessions = Array.from(groups.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([k, list]) => {
+      const start = new Date(k);
+      const isOpen = list.every((b) => (b.privacy ?? "PRIVATE") === "OPEN");
+      const used = list.reduce((n, b) => n + (b.people ?? 1), 0);
+      const join = checkStart(start, s, busy, now, { privacy: "OPEN", ignoreNotice });
+      return {
+        start,
+        end: list[0].endsAt,
+        privacy: isOpen ? ("OPEN" as const) : ("PRIVATE" as const),
+        spotsLeft: isOpen ? Math.max(0, s.capacity - used) : 0,
+        mine: list.some((b) => b.mine),
+        joinable: isOpen && join.ok && (join as any).joining,
+      };
+    });
+
+  // Suggested starts: each window's opening, every quarter hour, and right
+  // after each booked session (so sessions can sit back to back).
+  const cands = new Set<number>();
+  const q = 15 * MIN;
+  for (const w of windows) {
+    cands.add(w.start.getTime());
+    for (let t = Math.ceil(w.start.getTime() / q) * q; t < w.end.getTime(); t += q) cands.add(t);
+  }
+  for (const b of today) cands.add(b.endsAt.getTime() + (b.blocked ? 0 : s.bufferMinutes * MIN));
+  const suggestions = Array.from(cands)
+    .sort((a, b) => a - b)
+    .map((t) => new Date(t))
+    .filter((d) => {
+      const r = checkStart(d, s, busy, now, { privacy: "PRIVATE", ignoreNotice });
+      return r.ok;
+    });
+
+  return { windows, sessions, suggestions, blocked: today.filter((b) => b.blocked) };
 }
 
 // The days members can book, starting today.

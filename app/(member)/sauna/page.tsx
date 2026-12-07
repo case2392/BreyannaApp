@@ -75,19 +75,30 @@ export default async function SaunaPage({
 
   const today = dayKey(now);
   const tomorrow = dayKey(new Date(now.getTime() + 24 * 3600e3));
-  const days: SaunaDay[] = availability.map(({ day, slots }) => {
-    const d = new Date(`${day}T00:00:00Z`);
+  const days: SaunaDay[] = availability.map((a) => {
+    const d = new Date(`${a.day}T00:00:00Z`);
     return {
-      day,
+      day: a.day,
       weekday: d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
       date: d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }),
-      relative: day === today ? "Today" : day === tomorrow ? "Tomorrow" : null,
-      slots: slots.map((x) => ({
+      relative: a.day === today ? "Today" : a.day === tomorrow ? "Tomorrow" : null,
+      hours: a.windows.map((w) => rangeLabel(w.start, w.end)),
+      sessions: a.sessions.map((x) => ({
         start: x.start.toISOString(),
-        label: clockLabel(x.start),
         range: rangeLabel(x.start, x.end),
-        status: x.status,
+        privacy: x.privacy,
         spotsLeft: x.spotsLeft,
+        mine: x.mine,
+        joinable: x.joinable && !x.mine,
+      })),
+      suggestions: a.suggestions.map((x) => ({ start: x.toISOString(), label: clockLabel(x) })),
+      busy: a.busy.map((b) => ({
+        s: b.startsAt.toISOString(),
+        e: b.endsAt.toISOString(),
+        mine: b.mine,
+        blocked: b.blocked,
+        people: b.people,
+        privacy: b.privacy,
       })),
     };
   });
@@ -132,8 +143,8 @@ export default async function SaunaPage({
         <h1 className="text-2xl font-bold">{s.name}</h1>
         <p className="mt-1 max-w-2xl text-sm text-ink-600">{s.description}</p>
         <p className="mt-1 text-xs text-ink-500">
-          {s.sessionMinutes}-minute sessions · private, or open to other members (up to{" "}
-          {s.capacity} at once)
+          {s.sessionMinutes}-minute sessions, any time during open hours · private, or open to
+          other members (up to {s.capacity} at once)
         </p>
       </div>
 
@@ -250,6 +261,8 @@ export default async function SaunaPage({
         capacity={s.capacity}
         cancelHours={s.cancelHours}
         initialSlot={searchParams.slot ?? null}
+        rules={{ ...s, guidelines: "", description: "" }}
+        nowIso={now.toISOString()}
         justPurchased={searchParams.status === "success"}
       />
     </div>
