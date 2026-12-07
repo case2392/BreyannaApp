@@ -47,6 +47,8 @@ model User {
   otherEmails   UserEmail[]
   // When the member agreed to the sauna safety guidelines (asked once).
   saunaWaiverAt DateTime?
+  // Signed sauna liability waivers (latest first is the one on file).
+  saunaWaivers  SaunaWaiver[]
   // Classes this user teaches (when they are an instructor)
   instructor  Instructor?
 }
@@ -386,6 +388,20 @@ model SaunaBooking {
   cancelledAt  DateTime?
 
   @@index([startsAt])
+  @@index([userId])
+}
+
+// A signed sauna waiver: exactly what they agreed to (a copy of the text),
+// their typed signature, any health notes, and when.
+model SaunaWaiver {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  signedName  String
+  healthNotes String?
+  text        String
+  signedAt    DateTime @default(now())
+
   @@index([userId])
 }
 

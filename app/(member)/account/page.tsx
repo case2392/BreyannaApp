@@ -17,6 +17,10 @@ export default async function AccountPage() {
   const user = (await getCurrentUser())!;
   const now = new Date();
 
+  const waiver = await prisma.saunaWaiver.findFirst({
+    where: { userId: user.id },
+    orderBy: { signedAt: "desc" },
+  });
   const [bookingCount, attended, activeMemberships] = await Promise.all([
     prisma.booking.count({
       where: { userId: user.id, status: { not: "CANCELLED" } },
@@ -158,6 +162,46 @@ export default async function AccountPage() {
               </Link>
             </div>
           </div>
+        )}
+      </div>
+
+      <div className="card mt-6 p-6">
+        <h2 className="mb-2 font-semibold">Sauna waiver</h2>
+        {waiver ? (
+          <>
+            <p className="text-sm text-ink-700">
+              <span className="badge mr-2 bg-green-100 text-green-700">✓ Signed</span>
+              {waiver.signedAt.toLocaleDateString("en-US", {
+                timeZone: "America/Chicago",
+                month: "long",
+                day: "numeric",
+                year: "numeric",
+              })}{" "}
+              as {waiver.signedName}
+            </p>
+            {waiver.healthNotes && (
+              <p className="mt-1 text-sm text-ink-600">Health notes you shared: {waiver.healthNotes}</p>
+            )}
+            <details className="mt-2">
+              <summary className="cursor-pointer text-sm font-medium text-brand-600">
+                View the waiver you signed
+              </summary>
+              <div className="mt-2 max-h-80 overflow-y-auto whitespace-pre-line rounded-lg bg-ink-50 p-3 text-xs leading-relaxed text-ink-700">
+                {waiver.text}
+              </div>
+            </details>
+            <p className="mt-2 text-xs text-ink-500">
+              Health changed? Let us know by email or text so we can keep your file up to date.
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-ink-600">
+            <span className="badge mr-2 bg-amber-100 text-amber-800">Not signed yet</span>
+            You&apos;ll sign it before your first sauna session.{" "}
+            <Link href="/sauna" className="font-medium text-brand-600">
+              Go to the sauna →
+            </Link>
+          </p>
         )}
       </div>
 

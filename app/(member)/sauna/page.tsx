@@ -13,9 +13,11 @@ import {
   saunaMemberships,
   upcomingSaunaBookings,
 } from "@/lib/sauna";
-import { clockLabel, dayKey, dayLabelLong, rangeLabel } from "@/lib/saunaShared";
+import { clockLabel, composeWaiver, dayKey, dayLabelLong, rangeLabel } from "@/lib/saunaShared";
+import { hasSignedWaiver } from "@/lib/saunaWaiver";
 import { SaunaBooker, type SaunaDay } from "@/components/SaunaBooker";
 import { SaunaCancelButton } from "@/components/SaunaCancelButton";
+import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +49,7 @@ export default async function SaunaPage({
   }
 
   const now = studioNow();
+  const signedWaiver = await hasSignedWaiver(user.id);
   const [access, upcoming, plans, availability, me] = await Promise.all([
     saunaMemberships(user.id),
     upcomingSaunaBookings(user.id),
@@ -229,11 +232,14 @@ export default async function SaunaPage({
                     {started ? (
                       <span className="badge bg-green-100 text-green-700">Now</span>
                     ) : (
-                      <SaunaCancelButton
-                        id={b.id}
-                        late={late}
-                        usesSession={b.creditsUsed > 0 || b.usedIncluded}
-                      />
+                      <span className="flex flex-col items-end gap-1">
+                        {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} />}
+                        <SaunaCancelButton
+                          id={b.id}
+                          late={late}
+                          usesSession={b.creditsUsed > 0 || b.usedIncluded}
+                        />
+                      </span>
                     )}
                   </li>
                 );
@@ -255,8 +261,9 @@ export default async function SaunaPage({
           })),
         }}
         plans={planOptions}
-        needsGuidelines={!me?.saunaWaiverAt}
-        guidelines={s.guidelines}
+        needsWaiver={!signedWaiver}
+        waiverText={composeWaiver(s)}
+        memberName={`${user.firstName} ${user.lastName}`}
         maxPeople={s.maxPeople}
         capacity={s.capacity}
         cancelHours={s.cancelHours}

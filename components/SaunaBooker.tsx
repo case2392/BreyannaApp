@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { bookMySauna } from "@/app/actions/sauna";
 import { BuyButton } from "@/components/BuyButton";
 import { PriceTag } from "@/components/PriceTag";
+import { SaunaWaiverDialog } from "@/components/SaunaWaiverDialog";
 import {
   type Busy,
   type SaunaSettings,
@@ -55,8 +56,9 @@ export function SaunaBooker({
   days,
   access,
   plans,
-  needsGuidelines,
-  guidelines,
+  needsWaiver,
+  waiverText,
+  memberName,
   maxPeople,
   capacity,
   cancelHours,
@@ -68,8 +70,10 @@ export function SaunaBooker({
   days: SaunaDay[];
   access: SaunaAccess;
   plans: SaunaPlanOption[];
-  needsGuidelines: boolean;
-  guidelines: string;
+  // Not signed the sauna waiver yet → it pops up before their first booking.
+  needsWaiver: boolean;
+  waiverText: string;
+  memberName: string;
   maxPeople: number;
   capacity: number;
   cancelHours: number;
@@ -91,7 +95,10 @@ export function SaunaBooker({
   // Private or open — asked for a new session; joining is always open.
   const [privacy, setPrivacy] = useState<"PRIVATE" | "OPEN" | null>(null);
   const [guestNames, setGuestNames] = useState("");
-  const [agree, setAgree] = useState(false);
+  const [signed, setSigned] = useState(!needsWaiver);
+  // Read by book() right after signing (before the screen re-renders).
+  const signedRef = useRef(!needsWaiver);
+  const [showWaiver, setShowWaiver] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -189,6 +196,11 @@ export function SaunaBooker({
 
   function book() {
     if (!slot) return;
+    // First time: sign the waiver, then the booking continues.
+    if (!signedRef.current) {
+      setShowWaiver(true);
+      return;
+    }
     setError(null);
     start(async () => {
       const res = await bookMySauna({
@@ -196,7 +208,6 @@ export function SaunaBooker({
         people,
         guestNames,
         privacy: joining ? "OPEN" : privacy ?? "PRIVATE",
-        acceptGuidelines: agree,
       });
       if (!res.ok) {
         setError(res.error);
@@ -218,6 +229,29 @@ export function SaunaBooker({
 
   return (
     <div>
+      {showWaiver && (
+        <SaunaWaiverDialog
+          waiverText={waiverText}
+          defaultName={memberName}
+          onClose={() => setShowWaiver(false)}
+          onSigned={() => {
+            signedRef.current = true;
+            setSigned(true);
+            setShowWaiver(false);
+            // Carry on with the booking they started (if any).
+            if (slot) book();
+            else router.refresh();
+          }}
+        />
+      )}
+      {!signed && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-clay-300 bg-clay-100/60 px-4 py-3 text-sm text-ink-800">
+          <span>📝 Before your first session, please read and sign our sauna waiver.</span>
+          <button type="button" onClick={() => setShowWaiver(true)} className="btn-secondary text-xs">
+            Read &amp; sign
+          </button>
+        </div>
+      )}
       {justPurchased && !booked && (
         <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
           Thank you — your sauna plan is active!{" "}
@@ -553,27 +587,11 @@ export function SaunaBooker({
             </div>
           )}
 
-          {needsGuidelines && payLine && (
-            <div className="mt-4 rounded-xl bg-clay-100/60 p-4">
-              <p className="text-sm font-semibold text-ink-800">
-                Before your first session
-              </p>
-              <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink-700">
-                {guidelines}
-              </p>
-              <label className="mt-3 flex items-start gap-2 text-sm text-ink-800">
-                <input
-                  type="checkbox"
-                  checked={agree}
-                  onChange={(e) => setAgree(e.target.checked)}
-                  className="mt-0.5"
-                />
-                <span>
-                  I&apos;ve read these guidelines and I&apos;m comfortable using the
-                  sauna.
-                </span>
-              </label>
-            </div>
+          {!signed && payLine && (
+            <p className="mt-4 rounded-xl bg-clay-100/60 px-3 py-2 text-sm text-ink-700">
+              📝 First time? You&apos;ll read and sign our sauna waiver when you tap Book — it
+              only takes a minute, and you only do it once.
+            </p>
           )}
 
           {error && (
@@ -585,12 +603,13 @@ export function SaunaBooker({
           {payLine && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
+                id="sauna-book-btn"
                 type="button"
                 className="btn-primary px-6"
-                disabled={pending || (needsGuidelines && !agree) || needPrivacyChoice}
+                disabled={pending || needPrivacyChoice}
                 onClick={book}
               >
-                {pending ? "Booking…" : "Book this time"}
+                {pending ? "Booking…" : signed ? "Book this time" : "Sign waiver & book"}
               </button>
               <button
                 type="button"

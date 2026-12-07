@@ -69,7 +69,7 @@ export default async function MemberDetailPage({
   if (!member || member.role !== "MEMBER") notFound();
 
   // Special prices for this member, and every plan (incl. not-for-sale ones).
-  const [offers, allPlans, otherEmails] = await Promise.all([
+  const [offers, allPlans, otherEmails, waiver] = await Promise.all([
     prisma.memberOffer.findMany({
       where: { userId: member.id },
       include: { plan: true },
@@ -81,6 +81,7 @@ export default async function MemberDetailPage({
       select: { id: true, email: true },
       orderBy: { createdAt: "asc" },
     }),
+    prisma.saunaWaiver.findFirst({ where: { userId: member.id }, orderBy: { signedAt: "desc" } }),
   ]);
 
   // For "Duplicate accounts": every other member, and this member's phone.
@@ -313,6 +314,46 @@ export default async function MemberDetailPage({
               userId={member.id}
               available={guestPassesAvailable}
             />
+          </div>
+
+          <h2 className="mb-3 mt-6 font-semibold">Sauna waiver</h2>
+          <div className="card p-4 text-sm">
+            {waiver ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="badge bg-green-100 text-green-700">✓ Signed</span>
+                  <span className="text-ink-700">
+                    {waiver.signedAt.toLocaleString("en-US", {
+                      timeZone: "America/Chicago",
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}{" "}
+                    · signed as <b>{waiver.signedName}</b>
+                  </span>
+                </div>
+                <div className="mt-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+                    Health conditions or concerns
+                  </span>
+                  <p className={`mt-0.5 ${waiver.healthNotes ? "font-medium text-red-700" : "text-ink-500"}`}>
+                    {waiver.healthNotes ?? "None shared"}
+                  </p>
+                </div>
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs font-medium text-brand-600">
+                    View what they signed
+                  </summary>
+                  <div className="mt-2 max-h-80 overflow-y-auto whitespace-pre-line rounded-lg bg-ink-50 p-3 text-xs leading-relaxed text-ink-700">
+                    {waiver.text}
+                  </div>
+                </details>
+              </>
+            ) : (
+              <p className="text-ink-600">
+                <span className="badge mr-2 bg-amber-100 text-amber-800">Not signed</span>
+                They&apos;ll be asked to sign it the first time they book the sauna.
+              </p>
+            )}
           </div>
 
           <h2 className="mb-3 mt-6 font-semibold">Studio notes</h2>

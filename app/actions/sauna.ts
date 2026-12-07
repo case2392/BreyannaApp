@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isStaff } from "@/lib/auth";
-import { bookSauna, cancelSauna, getSaunaSettings, saveSaunaSettings } from "@/lib/sauna";
+import { bookSauna, cancelSauna, rescheduleSauna, saveSaunaSettings } from "@/lib/sauna";
+import { signWaiver } from "@/lib/saunaWaiver";
 import { DAY_NAMES, MAX_WINDOWS, normalizeSaunaSettings } from "@/lib/saunaShared";
 
 async function requireStaff() {
@@ -26,7 +27,6 @@ export async function bookMySauna(input: {
   people?: number;
   guestNames?: string;
   privacy?: "PRIVATE" | "OPEN";
-  acceptGuidelines?: boolean;
 }) {
   const user = await getCurrentUser();
   if (!user) return { ok: false as const, error: "Please sign in." };
@@ -67,6 +67,8 @@ export async function saveSaunaSettingsForm(_prev: unknown, formData: FormData) 
     cancelHours: formData.get("cancelHours"),
     dailyLimit: formData.get("dailyLimit"),
     guidelines: formData.get("guidelines"),
+    waiverText: formData.get("waiverText"),
+    waiverEmail: formData.get("waiverEmail"),
     hours: rawHours,
   });
   // Check each day's windows: end after start, and no two overlapping.
@@ -155,4 +157,33 @@ export async function deleteSaunaBlock(id: string) {
   await prisma.saunaBlock.deleteMany({ where: { id } });
   refresh();
   return { ok: true };
+}
+
+// ---- Waiver & changing a time ---------------------------------------------
+
+export async function signMySaunaWaiver(input: {
+  signedName: string;
+  healthNotes?: string;
+  agree: boolean;
+}) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, error: "Please sign in." };
+  const res = await signWaiver(user.id, input);
+  if (res.ok) refresh();
+  return res;
+}
+
+export async function rescheduleMySauna(bookingId: string, startsAt: string) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, error: "Please sign in." };
+  const res = await rescheduleSauna(bookingId, startsAt, { userId: user.id });
+  if (res.ok) refresh();
+  return res;
+}
+
+export async function staffRescheduleSauna(bookingId: string, startsAt: string) {
+  await requireStaff();
+  const res = await rescheduleSauna(bookingId, startsAt, { staff: true });
+  if (res.ok) refresh();
+  return res;
 }

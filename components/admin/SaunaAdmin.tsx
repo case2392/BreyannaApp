@@ -226,6 +226,34 @@ export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
       </fieldset>
 
       <div>
+        <label className="label" htmlFor="sauna-waiver">
+          Liability waiver (members sign once, before their first session)
+        </label>
+        <textarea
+          id="sauna-waiver"
+          name="waiverText"
+          defaultValue={settings.waiverText}
+          className="input min-h-[220px] text-sm"
+        />
+        <p className="mt-1 text-xs text-ink-500">
+          Members sign this together with the guidelines below and your cancellation policy
+          (written from the “Free cancellation” setting). Health points follow Sunlighten&apos;s
+          published contraindications — we recommend having an attorney review the final wording.
+        </p>
+      </div>
+      <div>
+        <label className="label" htmlFor="sauna-waiver-email">
+          Email each signed waiver to
+        </label>
+        <input
+          id="sauna-waiver-email"
+          name="waiverEmail"
+          type="email"
+          defaultValue={settings.waiverEmail}
+          className="input"
+        />
+      </div>
+      <div>
         <label className="label" htmlFor="sauna-guidelines">
           Safety guidelines (members agree once, before their first session)
         </label>

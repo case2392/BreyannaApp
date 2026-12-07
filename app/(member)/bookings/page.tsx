@@ -7,6 +7,7 @@ import { studioNow } from "@/lib/time";
 import { getSaunaSettings } from "@/lib/sauna";
 import { rangeLabel } from "@/lib/saunaShared";
 import { SaunaCancelButton } from "@/components/SaunaCancelButton";
+import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
 
 export const dynamic = "force-dynamic";
 
@@ -157,11 +158,14 @@ export default async function BookingsPage() {
         {started ? (
           <span className="badge bg-green-100 text-green-700">Now</span>
         ) : (
-          <SaunaCancelButton
-            id={b.id}
-            late={late}
-            usesSession={b.creditsUsed > 0 || b.usedIncluded}
-          />
+          <span className="flex flex-col items-end gap-1">
+            {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} />}
+            <SaunaCancelButton
+              id={b.id}
+              late={late}
+              usesSession={b.creditsUsed > 0 || b.usedIncluded}
+            />
+          </span>
         )}
       </div>
     );

@@ -176,7 +176,6 @@ export type SaunaBookInput = {
   // "PRIVATE" (whole sauna) or "OPEN" (others can join). Joining someone's
   // open session is always "OPEN".
   privacy?: "PRIVATE" | "OPEN";
-  acceptGuidelines?: boolean;
   // Staff booking on a member's behalf: skips notice/daily limit, and with
   // comp=true doesn't use a session.
   staff?: boolean;
@@ -185,7 +184,9 @@ export type SaunaBookInput = {
 
 export async function bookSauna(
   input: SaunaBookInput
-): Promise<{ ok: true; id: string } | { ok: false; error: string; needPlan?: boolean }> {
+): Promise<
+  { ok: true; id: string } | { ok: false; error: string; needPlan?: boolean; needWaiver?: boolean }
+> {
   const s = await getSaunaSettings();
   if (!s.enabled && !input.staff)
     return { ok: false, error: "Sauna booking isn't open yet." };
@@ -230,12 +231,9 @@ export async function bookSauna(
   const user = await prisma.user.findUnique({ where: { id: input.userId } });
   if (!user) return { ok: false, error: "Member not found." };
 
-  // Safety guidelines: asked once.
-  if (!input.staff && !user.saunaWaiverAt) {
-    if (!input.acceptGuidelines)
-      return { ok: false, error: "Please read and agree to the sauna guidelines first." };
-    await prisma.user.update({ where: { id: user.id }, data: { saunaWaiverAt: new Date() } });
-  }
+  // Members sign the sauna waiver once, before their first session.
+  if (!input.staff && (await prisma.saunaWaiver.count({ where: { userId: user.id } })) === 0)
+    return { ok: false, error: "Please sign the sauna waiver first.", needWaiver: true };
 
   // One (or N) sessions per member per day.
   if (!input.staff && s.dailyLimit > 0) {
@@ -453,4 +451,106 @@ export function upcomingSaunaBookings(userId: string) {
     orderBy: { startsAt: "asc" },
     include: { membership: { include: { plan: true } } },
   });
+}
+
+// Move a booking to a new time. Members can change their own session up to
+// the free-cancellation window before it; staff any time. The new time gets
+// the same checks as a new booking (hours, gap between sessions, open
+// sessions); credits are unchanged.
+export async function rescheduleSauna(
+  bookingId: string,
+  startsAtIso: string,
+  opts: { userId?: string; staff?: boolean }
+): Promise<{ ok: true; when: string } | { ok: false; error: string }> {
+  const b = await prisma.saunaBooking.findUnique({ where: { id: bookingId }, include: { user: true } });
+  if (!b || (opts.userId && b.userId !== opts.userId)) return { ok: false, error: "Booking not found." };
+  if (b.status !== "BOOKED") return { ok: false, error: "This booking isn't active." };
+  const s = await getSaunaSettings();
+  const now = studioNow();
+  if (!opts.staff) {
+    if (b.startsAt.getTime() <= now.getTime())
+      return { ok: false, error: "This session has already started." };
+    if (b.startsAt.getTime() - now.getTime() < s.cancelHours * 60 * MIN)
+      return {
+        ok: false,
+        error: `It's within ${s.cancelHours} hours of your session, so it can't be moved online — please message Dwell by email or text and we'll help.`,
+      };
+  }
+  const start = new Date(startsAtIso);
+  if (isNaN(start.getTime())) return { ok: false, error: "Please choose a day and time." };
+  if (start.getTime() === b.startsAt.getTime()) return { ok: false, error: "That's already your time." };
+  if (!opts.staff) {
+    const last = new Date(`${dayKey(now)}T00:00:00Z`).getTime() + s.bookAheadDays * 24 * 60 * MIN;
+    if (start.getTime() >= last) return { ok: false, error: `You can book up to ${s.bookAheadDays} days ahead.` };
+  }
+  const day = dayKey(start);
+  const dayStartMs = new Date(`${day}T00:00:00Z`).getTime();
+  // Everything else in the sauna that day (not this booking).
+  const busy = (await busyBetween(new Date(dayStartMs), new Date(dayStartMs + 24 * 60 * MIN), b.userId)).filter(
+    (x) => !(x.mine && x.startsAt.getTime() === b.startsAt.getTime())
+  );
+  const privacy = b.privacy === "OPEN" ? "OPEN" : "PRIVATE";
+  const check = checkStart(start, s, busy, now, { privacy, people: b.people, ignoreNotice: opts.staff });
+  if (!check.ok) {
+    const next = check.mine ? null : nextFreeStart(start, s, busy, now, opts.staff);
+    return { ok: false, error: check.reason + (next ? ` The next open time that day is ${clockLabel(next)}.` : "") };
+  }
+  // One session a day (not counting this one).
+  if (!opts.staff && s.dailyLimit > 0 && dayKey(b.startsAt) !== day) {
+    const mine = await prisma.saunaBooking.count({
+      where: {
+        userId: b.userId,
+        id: { not: b.id },
+        status: { in: ["BOOKED", "ATTENDED"] },
+        startsAt: { gte: new Date(dayStartMs), lt: new Date(dayStartMs + 24 * 60 * MIN) },
+      },
+    });
+    if (mine >= s.dailyLimit) return { ok: false, error: "You already have a sauna session that day." };
+  }
+  const end = new Date(start.getTime() + s.sessionMinutes * MIN);
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        const gap = s.bufferMinutes * MIN;
+        const inWay = await tx.saunaBooking.findMany({
+          where: {
+            id: { not: b.id },
+            status: { in: ["BOOKED", "ATTENDED", "NO_SHOW"] },
+            startsAt: { lt: new Date(end.getTime() + gap) },
+            endsAt: { gt: new Date(start.getTime() - gap) },
+          },
+          select: { startsAt: true, people: true, privacy: true },
+        });
+        const same = inWay.filter((x) => x.startsAt.getTime() === start.getTime());
+        if (inWay.length > same.length) throw new Error("TAKEN");
+        if (same.length > 0 && (privacy === "PRIVATE" || same.some((x) => x.privacy === "PRIVATE")))
+          throw new Error("TAKEN");
+        if (same.reduce((n, x) => n + x.people, 0) + b.people > s.capacity) throw new Error("TAKEN");
+        await tx.saunaBooking.update({
+          where: { id: b.id },
+          data: { startsAt: start, endsAt: end, reminderSentAt: null },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    );
+  } catch (e: any) {
+    if (e?.message === "TAKEN" || (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034"))
+      return { ok: false, error: "Sorry — that time was just taken. Please pick another." };
+    throw e;
+  }
+  const when = `${dayLabelLong(start)}, ${rangeLabel(start, end)}`;
+  const was = `${dayLabelLong(b.startsAt)}, ${rangeLabel(b.startsAt, b.endsAt)}`;
+  await notifyStudio(
+    `Sauna time changed: ${b.user.firstName} ${b.user.lastName}`,
+    `${b.user.firstName} ${b.user.lastName}'s sauna session moved from ${was} to ${when}` +
+      (opts.staff ? " (changed by staff)." : ".")
+  );
+  if (b.user.email) {
+    await sendEmail(
+      b.user.email,
+      `Your sauna session is now ${when}`,
+      `Hi ${b.user.firstName},\n\nYour sauna session has moved to ${when} (it was ${was}).\n\nSee you soon!\nDwell Studio`
+    ).catch(() => {});
+  }
+  return { ok: true, when };
 }

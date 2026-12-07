@@ -31,6 +31,10 @@ export type SaunaSettings = {
   // Sauna sessions one member may book per day (0 = no limit).
   dailyLimit: number;
   guidelines: string;
+  // Liability waiver members sign once before their first session, and the
+  // inbox each signed copy is emailed to.
+  waiverText: string;
+  waiverEmail: string;
 };
 
 export const DAY_NAMES = [
@@ -48,6 +52,28 @@ export const DEFAULT_SAUNA_GUIDELINES = `• Drink water before and after your s
 • Please check with your doctor first if you're pregnant or nursing, have a heart condition or blood-pressure concerns, take medications affected by heat, or have any other medical condition.
 • Not recommended after alcohol or if you feel ill.
 • Wipe down the bench with the towel provided when you're done.`;
+
+// Health & safety points follow Sunlighten's published contraindications for
+// its saunas (sunlighten.com/contraindications). Editable in CRM → Sauna.
+export const DEFAULT_SAUNA_WAIVER = `INFRARED SAUNA — ASSUMPTION OF RISK & RELEASE OF LIABILITY
+
+Health & safety (based on Sunlighten's guidance for its saunas):
+• Do not use the sauna if you have a pacemaker, an implanted medical device, or a metal prosthesis.
+• If you are pregnant or may be pregnant, please consult your physician before using an infrared sauna.
+• If you take prescription medication, ask your physician first — some medications cause drowsiness or affect heart rate, blood pressure, and circulation.
+• Do not use the sauna after drinking alcohol or using drugs; alcohol, drugs, or medications taken before a session may lead to unconsciousness.
+• Do not use the sauna if you have a fever, or if you have reduced sensitivity to heat, unless your physician has approved it.
+• If you have a heart condition, high or low blood pressure, diabetes, or any other medical condition or concern, consult your physician before use.
+• Leave the sauna right away if you feel dizzy, light-headed, nauseated, or unwell.
+
+By signing, I confirm that:
+• I am 18 years of age or older.
+• I am in good health, or I have consulted my physician about using an infrared sauna, and I will tell Dwell Studio about any changes to my health.
+• I understand that sauna use carries risks, including but not limited to dehydration, overheating, dizziness, fainting, burns, and the aggravation of existing medical conditions, and I voluntarily accept those risks.
+• I will follow Dwell Studio's sauna guidelines and any instructions from staff.
+• To the fullest extent permitted by law, I release Dwell Studio, its owners, staff, and instructors from any and all claims or liability for injury, illness, or loss arising from my use of the sauna.`;
+
+export const DEFAULT_WAIVER_EMAIL = "dwellstudio.lnk@gmail.com";
 
 const OLD_DESCRIPTION =
   "Unwind in our Sunlighten mPulse Discover full-spectrum infrared sauna. Your session is private — the sauna is all yours.";
@@ -75,6 +101,8 @@ export const DEFAULT_SAUNA_SETTINGS: SaunaSettings = {
   cancelHours: 12,
   dailyLimit: 1,
   guidelines: DEFAULT_SAUNA_GUIDELINES,
+  waiverText: DEFAULT_SAUNA_WAIVER,
+  waiverEmail: DEFAULT_WAIVER_EMAIL,
 };
 
 const clampInt = (v: unknown, min: number, max: number, dflt: number) => {
@@ -126,6 +154,10 @@ export function normalizeSaunaSettings(raw: any): SaunaSettings {
     cancelHours: clampInt(raw?.cancelHours, 0, 72, d.cancelHours),
     dailyLimit: clampInt(raw?.dailyLimit, 0, 10, d.dailyLimit),
     guidelines: String(raw?.guidelines ?? "").trim() || d.guidelines,
+    waiverText: String(raw?.waiverText ?? "").trim() || d.waiverText,
+    waiverEmail: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(raw?.waiverEmail ?? "").trim())
+      ? String(raw.waiverEmail).trim()
+      : d.waiverEmail,
   };
 }
 
@@ -321,4 +353,21 @@ export function rangeLabel(start: Date, end: Date) {
   const b = clockLabel(end);
   const sameHalf = a.slice(-2) === b.slice(-2);
   return `${sameHalf ? a.slice(0, -3) : a} – ${b}`;
+}
+
+// The cancellation policy, in words, from the cancellation window.
+export function cancellationPolicy(s: SaunaSettings): string {
+  const h = s.cancelHours;
+  return h > 0
+    ? `Free cancellation up to ${h} hour${h === 1 ? "" : "s"} before your session — your session is returned to you. Cancellations within ${h} hour${h === 1 ? "" : "s"} of your session (and no-shows) use your session and it is not refunded, unless you message Dwell Studio by email (${s.waiverEmail}) or text before your session and we agree to return it.`
+    : `Cancellations and no-shows use your session and it is not refunded, unless you message Dwell Studio by email (${s.waiverEmail}) or text before your session and we agree to return it.`;
+}
+
+// The full waiver a member signs: liability + Dwell guidelines + cancellation.
+export function composeWaiver(s: SaunaSettings): string {
+  return [
+    s.waiverText.trim(),
+    `DWELL STUDIO SAUNA GUIDELINES\n${s.guidelines.trim()}`,
+    `CANCELLATION POLICY\n${cancellationPolicy(s)}`,
+  ].join("\n\n");
 }

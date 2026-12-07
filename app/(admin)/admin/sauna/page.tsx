@@ -1,3 +1,4 @@
+import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { studioNow } from "@/lib/time";
@@ -28,7 +29,15 @@ export default async function AdminSaunaPage() {
         where: { startsAt: { gte: weekAgo, lt: horizon }, status: { not: "CANCELLED" } },
         orderBy: { startsAt: "asc" },
         include: {
-          user: { select: { id: true, firstName: true, lastName: true, phone: true } },
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              phone: true,
+              saunaWaivers: { select: { id: true, healthNotes: true }, take: 1, orderBy: { signedAt: "desc" } },
+            },
+          },
           membership: { include: { plan: { select: { name: true } } } },
         },
       }),
@@ -122,13 +131,27 @@ export default async function AdminSaunaPage() {
               : "Complimentary"}
             {b.bookedBy === "STAFF" ? " · booked by staff" : ""}
           </span>
+          {b.user.saunaWaivers.length === 0 ? (
+            <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">
+              ⚠ Waiver not signed
+            </span>
+          ) : b.user.saunaWaivers[0].healthNotes ? (
+            <span className="mt-0.5 block text-[11px] font-medium text-red-700">
+              🩺 {b.user.saunaWaivers[0].healthNotes}
+            </span>
+          ) : null}
         </span>
-        <SaunaBookingActions
-          id={b.id}
-          status={b.status}
-          past={past}
-          usesSession={b.creditsUsed > 0}
-        />
+        <span className="flex flex-col items-end gap-1">
+          <SaunaBookingActions
+            id={b.id}
+            status={b.status}
+            past={past}
+            usesSession={b.creditsUsed > 0}
+          />
+          {b.status === "BOOKED" && !past && (
+            <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} staff />
+          )}
+        </span>
       </li>
     );
   }
