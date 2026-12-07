@@ -117,7 +117,24 @@ export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
       </div>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-        <Num name="sessionMinutes" label="Session length" defaultValue={settings.sessionMinutes} min={10} max={180} suffix="min" />
+        <div>
+          <label className="label" htmlFor="sauna-lengths">
+            Session lengths
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="sauna-lengths"
+              name="lengths"
+              defaultValue={settings.lengths.join(", ")}
+              className="input w-28"
+              inputMode="numeric"
+            />
+            <span className="text-sm text-ink-500">min</span>
+          </div>
+          <p className="mt-1 text-xs text-ink-500">
+            Members choose one, e.g. “30, 45”. Each uses one session.
+          </p>
+        </div>
         <Num
           name="bufferMinutes"
           label="Time between sessions"
@@ -280,14 +297,16 @@ export type AdminSlotDay = {
   day: string;
   label: string;
   hours: string; // "6:00 – 9:00 AM · 4:00 – 8:00 PM"
-  // Suggested start times ("HH:MM") and open sessions to join.
-  options: { time: string; label: string }[];
+  // Suggested start times ("HH:MM") and open sessions to join, for each
+  // session length.
+  options: Record<number, { time: string; label: string }[]>;
 };
 
 export function SaunaStaffBookForm({
   members,
   days,
   maxPeople,
+  lengths,
 }: {
   members: {
     id: string;
@@ -298,9 +317,13 @@ export function SaunaStaffBookForm({
   }[];
   days: AdminSlotDay[];
   maxPeople: number;
+  lengths: number[];
 }) {
   const ref = useRef<HTMLFormElement>(null);
-  const [day, setDay] = useState(days.find((d) => d.options.length > 0)?.day ?? days[0]?.day);
+  const [minutes, setMinutes] = useState(lengths[0]);
+  const [day, setDay] = useState(
+    days.find((d) => (d.options[lengths[0]] ?? []).length > 0)?.day ?? days[0]?.day
+  );
   const [time, setTime] = useState("");
   const [memberId, setMemberId] = useState("");
   const [state, action] = useFormState(
@@ -315,6 +338,7 @@ export function SaunaStaffBookForm({
     {} as { ok?: boolean; error?: string }
   );
   const current = days.find((d) => d.day === day);
+  const options = current?.options[minutes] ?? [];
   const m = members.find((x) => x.id === memberId);
 
   return (
@@ -351,6 +375,29 @@ export function SaunaStaffBookForm({
           </p>
         )}
       </div>
+      {lengths.length > 1 && (
+        <fieldset>
+          <legend className="label">Length</legend>
+          <div className="flex gap-2">
+            {lengths.map((n) => (
+              <label
+                key={n}
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-ink-200 px-3 py-1.5 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50"
+              >
+                <input
+                  type="radio"
+                  name="minutes"
+                  value={n}
+                  checked={minutes === n}
+                  onChange={() => setMinutes(n)}
+                />
+                {n} min
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {lengths.length === 1 && <input type="hidden" name="minutes" value={lengths[0]} />}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="label" htmlFor="sauna-book-day">
@@ -387,7 +434,7 @@ export function SaunaStaffBookForm({
             required
           />
           <datalist id={`sauna-times-${day}`}>
-            {current?.options.map((o) => (
+            {options.map((o) => (
               <option key={o.time} value={o.time} label={o.label} />
             ))}
           </datalist>
@@ -397,10 +444,10 @@ export function SaunaStaffBookForm({
       {current && (
         <p className="-mt-1 text-xs text-ink-500">
           Open {current.hours || "— closed this day"}.
-          {current.options.length > 0 && (
+          {options.length > 0 && (
             <>
               {" "}Free starts:{" "}
-              {current.options.slice(0, 8).map((o, i) => (
+              {options.slice(0, 8).map((o, i) => (
                 <button
                   key={o.time}
                   type="button"
@@ -411,7 +458,7 @@ export function SaunaStaffBookForm({
                   {o.label}
                 </button>
               ))}
-              {current.options.length > 8 ? "…" : ""}
+              {options.length > 8 ? "…" : ""}
             </>
           )}
         </p>

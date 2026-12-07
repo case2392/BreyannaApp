@@ -4,7 +4,15 @@ import { prisma } from "@/lib/db";
 import { studioNow } from "@/lib/time";
 import { getSaunaSettings, saunaAvailability } from "@/lib/sauna";
 import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
-import { bookableDays, clockLabel, dayKey, dayLabelLong, rangeLabel } from "@/lib/saunaShared";
+import {
+  bookableDays,
+  clockLabel,
+  dayKey,
+  dayLabelLong,
+  daySummary,
+  lengthsLabel,
+  rangeLabel,
+} from "@/lib/saunaShared";
 import {
   DeleteBlockButton,
   SaunaBlockForm,
@@ -108,7 +116,12 @@ export default async function AdminSaunaPage() {
     const past = b.startsAt.getTime() <= now.getTime();
     return (
       <li className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
-        <span className="w-36 text-sm font-semibold">{rangeLabel(b.startsAt, b.endsAt)}</span>
+        <span className="w-36 text-sm font-semibold">
+          {rangeLabel(b.startsAt, b.endsAt)}
+          <span className="block text-xs font-normal text-ink-500">
+            {Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} min
+          </span>
+        </span>
         <span className="min-w-0 flex-1">
           <Link href={`/admin/members/${b.user.id}`} className="font-medium hover:text-brand-600">
             {b.user.firstName} {b.user.lastName}
@@ -149,7 +162,7 @@ export default async function AdminSaunaPage() {
             usesSession={b.creditsUsed > 0}
           />
           {b.status === "BOOKED" && !past && (
-            <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} staff />
+            <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={s.lengths} staff />
           )}
         </span>
       </li>
@@ -162,7 +175,7 @@ export default async function AdminSaunaPage() {
         <div>
           <h1 className="text-2xl font-bold">Sauna</h1>
           <p className="text-sm text-ink-500">
-            Bookings for the {s.name} · {s.sessionMinutes}-min sessions with{" "}
+            Bookings for the {s.name} · {lengthsLabel(s)} sessions with{" "}
             {s.bufferMinutes} min between · holds {s.capacity}
           </p>
         </div>
@@ -265,6 +278,7 @@ export default async function AdminSaunaPage() {
             </p>
             <SaunaStaffBookForm
               maxPeople={s.maxPeople}
+              lengths={s.lengths}
               members={members.map((m) => ({
                 id: m.id,
                 name: `${m.firstName} ${m.lastName}`,
@@ -283,18 +297,23 @@ export default async function AdminSaunaPage() {
                     timeZone: "UTC",
                   }),
                   hours: d.windows.map((w) => rangeLabel(w.start, w.end)).join(" · "),
-                  options: [
-                    ...d.sessions
-                      .filter((x) => x.joinable)
-                      .map((x) => ({
-                        time: x.start.toISOString().slice(11, 16),
-                        label: `${clockLabel(x.start)} (open session, ${x.spotsLeft} left)`,
-                      })),
-                    ...d.suggestions.map((x) => ({
-                      time: x.toISOString().slice(11, 16),
-                      label: clockLabel(x),
-                    })),
-                  ],
+                  options: Object.fromEntries(
+                    s.lengths.map((len) => [
+                      len,
+                      [
+                        ...d.sessions
+                          .filter((x) => x.joinable)
+                          .map((x) => ({
+                            time: x.start.toISOString().slice(11, 16),
+                            label: `${clockLabel(x.start)} (open session, ${x.minutes} min, ${x.spotsLeft} left)`,
+                          })),
+                        ...daySummary(d.day, s, d.busy, now, true, len).suggestions.map((x) => ({
+                          time: x.toISOString().slice(11, 16),
+                          label: clockLabel(x),
+                        })),
+                      ],
+                    ])
+                  ),
                 }))}
             />
           </section>

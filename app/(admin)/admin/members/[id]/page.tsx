@@ -13,6 +13,8 @@ import { GuestPassControl } from "@/components/admin/GuestPassControl";
 import { availableGuestPasses } from "@/lib/booking";
 import { studioNow } from "@/lib/time";
 import { stripe, stripeEnabled } from "@/lib/stripe";
+import { getSaunaSettings, saunaUsage } from "@/lib/sauna";
+import { SaunaUsagePanel } from "@/components/SaunaUsage";
 import {
   GrantMembership,
   DeleteMemberButton,
@@ -69,7 +71,7 @@ export default async function MemberDetailPage({
   if (!member || member.role !== "MEMBER") notFound();
 
   // Special prices for this member, and every plan (incl. not-for-sale ones).
-  const [offers, allPlans, otherEmails, waiver] = await Promise.all([
+  const [offers, allPlans, otherEmails, waiver, sauna, saunaSettings] = await Promise.all([
     prisma.memberOffer.findMany({
       where: { userId: member.id },
       include: { plan: true },
@@ -82,6 +84,8 @@ export default async function MemberDetailPage({
       orderBy: { createdAt: "asc" },
     }),
     prisma.saunaWaiver.findFirst({ where: { userId: member.id }, orderBy: { signedAt: "desc" } }),
+    saunaUsage(member.id),
+    getSaunaSettings(),
   ]);
 
   // For "Duplicate accounts": every other member, and this member's phone.
@@ -505,6 +509,19 @@ export default async function MemberDetailPage({
               </>
             )}
           </div>
+
+          <div className="mb-3 mt-6 flex items-center justify-between">
+            <h2 className="font-semibold">Sauna</h2>
+            <Link href="/admin/sauna" className="text-xs font-medium text-brand-600 hover:underline">
+              Sauna schedule →
+            </Link>
+          </div>
+          <SaunaUsagePanel
+            usage={sauna}
+            staff
+            cancelHours={saunaSettings.cancelHours}
+            lengths={saunaSettings.lengths}
+          />
         </div>
       </div>
     </div>

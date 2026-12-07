@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { shortDate, planPerks } from "@/lib/format";
 import { availableGuestPasses } from "@/lib/booking";
 import { EditProfileForm, ChangePasswordForm } from "@/components/account/AccountForms";
+import { getSaunaSettings, saunaUsage } from "@/lib/sauna";
+import { SaunaUsagePanel } from "@/components/SaunaUsage";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +46,9 @@ export default async function AccountPage() {
     }),
   ]);
   const guestPasses = availableGuestPasses(activeMemberships);
+  const [saunaSettings, sauna] = await Promise.all([getSaunaSettings(), saunaUsage(user.id)]);
+  const showSauna =
+    saunaSettings.enabled || sauna.upcoming.length > 0 || sauna.history.length > 0;
 
   return (
     <div className="max-w-xl">
@@ -164,6 +169,22 @@ export default async function AccountPage() {
           </div>
         )}
       </div>
+
+      {showSauna && (
+        <div className="mt-6">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">My sauna</h2>
+            <Link href="/sauna" className="text-sm font-medium text-brand-600 hover:underline">
+              Book the sauna →
+            </Link>
+          </div>
+          <SaunaUsagePanel
+            usage={sauna}
+            cancelHours={saunaSettings.cancelHours}
+            lengths={saunaSettings.lengths}
+          />
+        </div>
+      )}
 
       <div className="card mt-6 p-6">
         <h2 className="mb-2 font-semibold">Sauna waiver</h2>

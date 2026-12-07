@@ -14,7 +14,10 @@ export type SaunaSettings = {
   enabled: boolean;
   name: string;
   description: string;
+  // Default session length (the first of `lengths`).
   sessionMinutes: number;
+  // Session lengths members can choose from (e.g. 30 or 45 minutes).
+  lengths: number[];
   // Time between sessions to wipe down, restock towels and let it reheat.
   bufferMinutes: number;
   // Index 0 = Sunday … 6 = Saturday.
@@ -84,6 +87,7 @@ export const DEFAULT_SAUNA_SETTINGS: SaunaSettings = {
   description:
     "Unwind in our Sunlighten mPulse Discover full-spectrum infrared sauna. Book a private session just for you, or an open session other members can join.",
   sessionMinutes: 30,
+  lengths: [30, 45],
   bufferMinutes: 5,
   hours: [
     { windows: [] }, // Sun
@@ -129,6 +133,26 @@ function normalizeDay(h: any, fallback: SaunaDayHours): SaunaDayHours {
   };
 }
 
+// Session length choices: whole minutes 10–180, unique, shortest first, max 4.
+// Settings saved before length choices had one length — offer it plus 45.
+export function normalizeLengths(raw: unknown, single?: unknown): number[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+    ? raw.split(/[^0-9]+/)
+    : [single ?? 30, 45];
+  const out = Array.from(
+    new Set(
+      list
+        .map((v) => Math.round(Number(v)))
+        .filter((n) => Number.isFinite(n) && n >= 10 && n <= 180)
+    )
+  )
+    .sort((a, b) => a - b)
+    .slice(0, 4);
+  return out.length > 0 ? out : [30];
+}
+
 // Fill in anything missing/invalid with defaults.
 export function normalizeSaunaSettings(raw: any): SaunaSettings {
   const d = DEFAULT_SAUNA_SETTINGS;
@@ -137,6 +161,7 @@ export function normalizeSaunaSettings(raw: any): SaunaSettings {
   // default; the studio's rule is now 5.
   const oldFormat = raw && raw.version !== 2;
   const buffer = oldFormat && Number(raw?.bufferMinutes) === 15 ? 5 : raw?.bufferMinutes;
+  const lengths = normalizeLengths(raw?.lengths, raw?.sessionMinutes);
   return {
     enabled: Boolean(raw?.enabled),
     name: String(raw?.name ?? "").trim() || d.name,
@@ -144,7 +169,8 @@ export function normalizeSaunaSettings(raw: any): SaunaSettings {
     description:
       (String(raw?.description ?? "").trim() === OLD_DESCRIPTION ? "" : String(raw?.description ?? "").trim()) ||
       d.description,
-    sessionMinutes: clampInt(raw?.sessionMinutes, 10, 180, d.sessionMinutes),
+    sessionMinutes: lengths[0],
+    lengths,
     bufferMinutes: clampInt(buffer, 0, 120, d.bufferMinutes),
     hours,
     maxPeople: clampInt(raw?.maxPeople, 1, 8, d.maxPeople),
@@ -185,7 +211,7 @@ export type Busy = {
 };
 
 export type StartCheck =
-  | { ok: true; joining: boolean; spotsLeft: number }
+  | { ok: true; joining: boolean; spotsLeft: number; minutes: number }
   | { ok: false; reason: string; mine?: boolean };
 
 const overlaps = (aS: number, aE: number, bS: number, bE: number) => aS < bE && bS < aE;
@@ -198,11 +224,24 @@ export function checkStart(
   s: SaunaSettings,
   busy: Busy[],
   now: Date,
-  opts: { privacy?: "PRIVATE" | "OPEN"; people?: number; ignoreNotice?: boolean } = {}
+  opts: {
+    privacy?: "PRIVATE" | "OPEN";
+    people?: number;
+    ignoreNotice?: boolean;
+    // Session length in minutes (defaults to the shortest choice).
+    minutes?: number;
+  } = {}
 ): StartCheck {
   const day = dayKey(start);
   const sMs = start.getTime();
-  const eMs = sMs + s.sessionMinutes * MIN;
+  // Joining an open session means joining it for its length.
+  const sameStart = busy.filter((b) => !b.blocked && b.startsAt.getTime() === sMs);
+  const joinMinutes =
+    opts.privacy !== "PRIVATE" && sameStart.length > 0
+      ? Math.round(Math.max(...sameStart.map((b) => b.endsAt.getTime() - b.startsAt.getTime())) / MIN)
+      : 0;
+  const minutes = joinMinutes || opts.minutes || s.sessionMinutes;
+  const eMs = sMs + minutes * MIN;
   const gap = s.bufferMinutes * MIN;
   const people = Math.max(1, opts.people ?? 1);
 
@@ -211,7 +250,7 @@ export function checkStart(
   if (!wins.some((w) => sMs >= w.start.getTime() && eMs <= w.end.getTime()))
     return {
       ok: false,
-      reason: `That's outside the sauna's hours — a ${s.sessionMinutes}-minute session has to start and finish within them.`,
+      reason: `That's outside the sauna's hours — a ${minutes}-minute session has to start and finish within them.`,
     };
   if (sMs < now.getTime() + (opts.ignoreNotice ? 0 : s.minNoticeMinutes * MIN))
     return {
@@ -253,14 +292,21 @@ export function checkStart(
         ok: false,
         reason: left > 0 ? `Only ${left} spot${left === 1 ? "" : "s"} left in that open session.` : "That open session is full.",
       };
-    return { ok: true, joining: true, spotsLeft: left };
+    return { ok: true, joining: true, spotsLeft: left, minutes };
   }
-  return { ok: true, joining: false, spotsLeft: s.capacity };
+  return { ok: true, joining: false, spotsLeft: s.capacity, minutes };
 }
 
 // The first time at or after `from` (in 5-minute steps) on the same day where
 // a new session fits.
-export function nextFreeStart(from: Date, s: SaunaSettings, busy: Busy[], now: Date, ignoreNotice = false): Date | null {
+export function nextFreeStart(
+  from: Date,
+  s: SaunaSettings,
+  busy: Busy[],
+  now: Date,
+  ignoreNotice = false,
+  minutes?: number
+): Date | null {
   const day = dayKey(from);
   const wins = windowsFor(day, s);
   const step = 5 * MIN;
@@ -269,7 +315,7 @@ export function nextFreeStart(from: Date, s: SaunaSettings, busy: Busy[], now: D
   for (; t <= last; t += step) {
     const d = new Date(t);
     if (dayKey(d) !== day) break;
-    const r = checkStart(d, s, busy, now, { privacy: "PRIVATE", ignoreNotice });
+    const r = checkStart(d, s, busy, now, { privacy: "PRIVATE", ignoreNotice, minutes });
     if (r.ok) return d;
   }
   return null;
@@ -277,7 +323,14 @@ export function nextFreeStart(from: Date, s: SaunaSettings, busy: Busy[], now: D
 
 // A day at a glance: open hours, the sessions already booked (so open ones
 // can be joined), and handy suggested start times.
-export function daySummary(day: string, s: SaunaSettings, busy: Busy[], now: Date, ignoreNotice = false) {
+export function daySummary(
+  day: string,
+  s: SaunaSettings,
+  busy: Busy[],
+  now: Date,
+  ignoreNotice = false,
+  minutes?: number
+) {
   const windows = windowsFor(day, s);
   const dayStart = new Date(`${day}T00:00:00Z`).getTime();
   const dayEnd = dayStart + 24 * 60 * MIN;
@@ -293,12 +346,14 @@ export function daySummary(day: string, s: SaunaSettings, busy: Busy[], now: Dat
     .sort((a, b) => a[0] - b[0])
     .map(([k, list]) => {
       const start = new Date(k);
+      const end = new Date(Math.max(...list.map((b) => b.endsAt.getTime())));
       const isOpen = list.every((b) => (b.privacy ?? "PRIVATE") === "OPEN");
       const used = list.reduce((n, b) => n + (b.people ?? 1), 0);
       const join = checkStart(start, s, busy, now, { privacy: "OPEN", ignoreNotice });
       return {
         start,
-        end: list[0].endsAt,
+        end,
+        minutes: Math.round((end.getTime() - k) / MIN),
         privacy: isOpen ? ("OPEN" as const) : ("PRIVATE" as const),
         spotsLeft: isOpen ? Math.max(0, s.capacity - used) : 0,
         mine: list.some((b) => b.mine),
@@ -319,7 +374,7 @@ export function daySummary(day: string, s: SaunaSettings, busy: Busy[], now: Dat
     .sort((a, b) => a - b)
     .map((t) => new Date(t))
     .filter((d) => {
-      const r = checkStart(d, s, busy, now, { privacy: "PRIVATE", ignoreNotice });
+      const r = checkStart(d, s, busy, now, { privacy: "PRIVATE", ignoreNotice, minutes });
       return r.ok;
     });
 
@@ -370,4 +425,12 @@ export function composeWaiver(s: SaunaSettings): string {
     `DWELL STUDIO SAUNA GUIDELINES\n${s.guidelines.trim()}`,
     `CANCELLATION POLICY\n${cancellationPolicy(s)}`,
   ].join("\n\n");
+}
+
+// "30- or 45-minute"
+export function lengthsLabel(s: SaunaSettings) {
+  const l = s.lengths;
+  return l.length === 1
+    ? `${l[0]}-minute`
+    : `${l.slice(0, -1).map((n) => `${n}-`).join(", ")} or ${l[l.length - 1]}-minute`;
 }

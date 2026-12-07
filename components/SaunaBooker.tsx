@@ -11,6 +11,7 @@ import {
   type SaunaSettings,
   checkStart,
   clockLabel,
+  daySummary,
   nextFreeStart,
   rangeLabel,
 } from "@/lib/saunaShared";
@@ -24,6 +25,7 @@ export type SaunaDay = {
   sessions: {
     start: string;
     range: string;
+    minutes: number;
     privacy: "OPEN" | "PRIVATE";
     spotsLeft: number;
     mine: boolean;
@@ -63,6 +65,7 @@ export function SaunaBooker({
   capacity,
   cancelHours,
   initialSlot,
+  initialMinutes,
   justPurchased,
   rules,
   nowIso,
@@ -78,6 +81,7 @@ export function SaunaBooker({
   capacity: number;
   cancelHours: number;
   initialSlot: string | null;
+  initialMinutes?: number | null;
   justPurchased: boolean;
   // Sauna hours/rules and the studio's "now", to check any typed time.
   rules: SaunaSettings;
@@ -85,7 +89,24 @@ export function SaunaBooker({
 }) {
   const router = useRouter();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
-  const openCount = (d: SaunaDay) => d.suggestions.length + d.sessions.filter((x) => x.joinable).length;
+  // Session length (e.g. 30 or 45 minutes).
+  const lengths = rules.lengths;
+  const [minutes, setMinutes] = useState(
+    initialMinutes && lengths.includes(initialMinutes) ? initialMinutes : lengths[0]
+  );
+  // Free start times for each day at the chosen length.
+  const free = useMemo(() => {
+    const out: Record<string, { start: string; label: string }[]> = {};
+    for (const d of days) {
+      out[d.day] = daySummary(d.day, rules, toBusy(d), now, false, minutes).suggestions.map((x) => ({
+        start: x.toISOString(),
+        label: clockLabel(x),
+      }));
+    }
+    return out;
+  }, [days, rules, now, minutes]);
+  const openCount = (d: SaunaDay) =>
+    (free[d.day]?.length ?? 0) + d.sessions.filter((x) => x.joinable).length;
   const firstOpenDay = days.find((d) => openCount(d) > 0)?.day ?? days[0]?.day;
   const initialDay = (initialSlot && days.find((d) => initialSlot.startsWith(d.day))?.day) || firstOpenDay;
   const [day, setDay] = useState(initialDay);
@@ -106,6 +127,7 @@ export function SaunaBooker({
   const panelRef = useRef<HTMLDivElement>(null);
 
   const current = days.find((d) => d.day === day);
+  const suggestions = (current && free[current.day]) || [];
 
   // The chosen time, re-checked against the day's bookings.
   const chosen = useMemo(() => {
@@ -113,19 +135,22 @@ export function SaunaBooker({
     const d = days.find((x) => slot.startsWith(x.day));
     if (!d) return null;
     const startDate = new Date(slot);
-    const r = checkStart(startDate, rules, toBusy(d), now, { privacy: "OPEN" });
-    const asNew = checkStart(startDate, rules, toBusy(d), now, { privacy: "PRIVATE" });
+    const r = checkStart(startDate, rules, toBusy(d), now, { privacy: "OPEN", minutes });
+    const asNew = checkStart(startDate, rules, toBusy(d), now, { privacy: "PRIVATE", minutes });
     if (!r.ok && !asNew.ok) return null;
     const joining = r.ok && r.joining;
-    const end = new Date(startDate.getTime() + rules.sessionMinutes * 60000);
+    // Joining an open session = its length.
+    const len = joining && r.ok ? r.minutes : minutes;
+    const end = new Date(startDate.getTime() + len * 60000);
     return {
       start: slot,
       d,
       range: rangeLabel(startDate, end),
+      minutes: len,
       joining,
       spotsLeft: r.ok ? r.spotsLeft : rules.capacity,
     };
-  }, [slot, days, rules, now]);
+  }, [slot, days, rules, now, minutes]);
 
   // Live check of a typed time ("7:20").
   const typedCheck = useMemo(() => {
@@ -133,11 +158,12 @@ export function SaunaBooker({
     const startDate = new Date(`${current.day}T${typed}:00Z`);
     if (isNaN(startDate.getTime())) return null;
     const busy = toBusy(current);
-    const r = checkStart(startDate, rules, busy, now, { privacy: "OPEN" });
-    const asNew = checkStart(startDate, rules, busy, now, { privacy: "PRIVATE" });
+    const r = checkStart(startDate, rules, busy, now, { privacy: "OPEN", minutes });
+    const asNew = checkStart(startDate, rules, busy, now, { privacy: "PRIVATE", minutes });
     const ok = asNew.ok || (r.ok && r.joining);
-    const end = new Date(startDate.getTime() + rules.sessionMinutes * 60000);
-    const next = ok ? null : nextFreeStart(startDate, rules, busy, now);
+    const len = !asNew.ok && r.ok && r.joining ? r.minutes : minutes;
+    const end = new Date(startDate.getTime() + len * 60000);
+    const next = ok ? null : nextFreeStart(startDate, rules, busy, now, false, minutes);
     return {
       ok,
       iso: startDate.toISOString(),
@@ -146,7 +172,7 @@ export function SaunaBooker({
       reason: ok ? "" : (asNew.ok ? "" : (asNew as any).reason),
       next: next ? { iso: next.toISOString(), label: clockLabel(next) } : null,
     };
-  }, [typed, current, rules, now]);
+  }, [typed, current, rules, now, minutes]);
 
   function choose(iso: string) {
     setSlot(iso);
@@ -205,6 +231,7 @@ export function SaunaBooker({
     start(async () => {
       const res = await bookMySauna({
         startsAt: slot,
+        minutes: chosen?.minutes ?? minutes,
         people,
         guestNames,
         privacy: joining ? "OPEN" : privacy ?? "PRIVATE",
@@ -213,7 +240,9 @@ export function SaunaBooker({
         setError(res.error);
         return;
       }
-      setBooked(chosen ? `${chosen.d.weekday}, ${chosen.d.date} · ${chosen.range}` : "your time");
+      setBooked(
+        chosen ? `${chosen.d.weekday}, ${chosen.d.date} · ${chosen.range} (${chosen.minutes} min)` : "your time"
+      );
       setSlot(null);
       router.refresh();
     });
@@ -318,8 +347,48 @@ export function SaunaBooker({
         </p>
       ) : (
         <div className="space-y-4">
+          {lengths.length > 1 && (
+            <div>
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">
+                How long?
+              </p>
+              <div className="flex gap-2" role="radiogroup" aria-label="Session length">
+                {lengths.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    role="radio"
+                    aria-checked={minutes === n}
+                    onClick={() => {
+                      setMinutes(n);
+                      setError(null);
+                      // Keep a picked time only if it still fits.
+                      if (slot) {
+                        const d = days.find((x) => slot.startsWith(x.day));
+                        const at = new Date(slot);
+                        const fits =
+                          d &&
+                          (checkStart(at, rules, toBusy(d), now, { privacy: "PRIVATE", minutes: n }).ok ||
+                            checkStart(at, rules, toBusy(d), now, { privacy: "OPEN", minutes: n }).ok);
+                        if (!fits) setSlot(null);
+                      }
+                    }}
+                    className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
+                      minutes === n
+                        ? "border-brand-600 bg-brand-600 text-white shadow-btn"
+                        : "border-ink-200 bg-white text-ink-800 hover:border-brand-400 hover:bg-brand-50"
+                    }`}
+                  >
+                    {n} minutes
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <p className="text-sm text-ink-600">
-            <b>Open</b> {current.hours.join(" · ")} · {rules.sessionMinutes}-minute sessions
+            <b>Open</b> {current.hours.join(" · ")}
+            {lengths.length === 1 ? ` · ${lengths[0]}-minute sessions` : ""}
           </p>
 
           {current.sessions.some((x) => x.joinable) && (
@@ -344,7 +413,7 @@ export function SaunaBooker({
                     >
                       {x.range}
                       <span className={`block text-[11px] font-medium ${slot === x.start ? "text-white/90" : "text-ink-600"}`}>
-                        Open · {x.spotsLeft} spot{x.spotsLeft === 1 ? "" : "s"} left
+                        Open · {x.minutes} min · {x.spotsLeft} spot{x.spotsLeft === 1 ? "" : "s"} left
                       </span>
                     </button>
                   ))}
@@ -354,13 +423,13 @@ export function SaunaBooker({
 
           <div>
             <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">
-              Available start times
+              Available start times{lengths.length > 1 ? ` for ${minutes} minutes` : ""}
             </p>
-            {current.suggestions.length === 0 ? (
+            {suggestions.length === 0 ? (
               <p className="text-sm text-ink-500">No more open times this day — try another day.</p>
             ) : (
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-                {(showAll ? current.suggestions : current.suggestions.slice(0, 12)).map((x) => {
+                {(showAll ? suggestions : suggestions.slice(0, 12)).map((x) => {
                   const selected = slot === x.start;
                   return (
                     <button
@@ -380,13 +449,13 @@ export function SaunaBooker({
                 })}
               </div>
             )}
-            {current.suggestions.length > 12 && (
+            {suggestions.length > 12 && (
               <button
                 type="button"
                 onClick={() => setShowAll((v) => !v)}
                 className="mt-2 text-xs font-medium text-brand-600 hover:underline"
               >
-                {showAll ? "Show fewer" : `Show all ${current.suggestions.length} times`}
+                {showAll ? "Show fewer" : `Show all ${suggestions.length} times`}
               </button>
             )}
           </div>
@@ -461,6 +530,7 @@ export function SaunaBooker({
           <p className="mt-1 text-lg font-semibold">
             {chosen.d.weekday}, {chosen.d.date} · {chosen.range}
           </p>
+          <p className="text-sm text-ink-600">{chosen.minutes}-minute session</p>
 
           {joining ? (
             <p className="mt-3 rounded-xl bg-clay-100/60 px-3 py-2 text-sm text-ink-700">
@@ -571,7 +641,7 @@ export function SaunaBooker({
                     <div className="mt-3">
                       <BuyButton
                         planId={p.id}
-                        returnTo={`/sauna?slot=${encodeURIComponent(chosen.start)}`}
+                        returnTo={`/sauna?slot=${encodeURIComponent(chosen.start)}&len=${chosen.minutes}`}
                         label="Choose"
                         className="btn-primary w-full text-sm"
                       />

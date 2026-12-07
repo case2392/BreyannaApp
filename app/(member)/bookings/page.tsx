@@ -159,7 +159,7 @@ export default async function BookingsPage() {
           <span className="badge bg-green-100 text-green-700">Now</span>
         ) : (
           <span className="flex flex-col items-end gap-1">
-            {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} />}
+            {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={saunaSettings.lengths} />}
             <SaunaCancelButton
               id={b.id}
               late={late}

@@ -11,11 +11,17 @@ export function SaunaRescheduleButton({
   id,
   startIso,
   staff = false,
+  minutes,
+  lengths = [],
 }: {
   id: string;
   startIso: string;
   staff?: boolean;
+  // The booking's length now, and the lengths to choose from.
+  minutes?: number;
+  lengths?: number[];
 }) {
+  const [len, setLen] = useState(minutes ?? lengths[0] ?? 0);
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(startIso.slice(0, 10));
   const [time, setTime] = useState(startIso.slice(11, 16));
@@ -27,7 +33,10 @@ export function SaunaRescheduleButton({
     setMsg(null);
     start(async () => {
       const iso = `${date}T${time}:00.000Z`;
-      const res = staff ? await staffRescheduleSauna(id, iso) : await rescheduleMySauna(id, iso);
+      const m = len || undefined;
+      const res = staff
+        ? await staffRescheduleSauna(id, iso, m)
+        : await rescheduleMySauna(id, iso, m);
       if (!res.ok) return setMsg({ ok: false, text: res.error });
       setMsg({ ok: true, text: `Moved to ${res.when} ✓` });
       setOpen(false);
@@ -46,7 +55,7 @@ export function SaunaRescheduleButton({
           }}
           className="text-xs font-medium text-brand-600 hover:underline"
         >
-          Change time
+          {lengths.length > 1 ? "Change time / length" : "Change time"}
         </button>
         {msg && <span className="text-xs text-green-700">{msg.text}</span>}
       </span>
@@ -54,7 +63,9 @@ export function SaunaRescheduleButton({
 
   return (
     <div className="w-full rounded-xl border border-ink-200 bg-ink-50 p-3 text-left">
-      <p className="text-sm font-medium text-ink-800">Move this session to…</p>
+      <p className="text-sm font-medium text-ink-800">
+        {lengths.length > 1 ? "Change the time or length…" : "Move this session to…"}
+      </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <input
           type="date"
@@ -71,6 +82,22 @@ export function SaunaRescheduleButton({
           className="input w-32 px-2 py-1.5"
           aria-label="New start time"
         />
+        {lengths.length > 1 && (
+          <select
+            value={len}
+            onChange={(e) => setLen(Number(e.target.value))}
+            className="input w-28 px-2 py-1.5"
+            aria-label="Session length"
+          >
+            {Array.from(new Set([...lengths, ...(minutes ? [minutes] : [])]))
+              .sort((a, b) => a - b)
+              .map((n) => (
+                <option key={n} value={n}>
+                  {n} min
+                </option>
+              ))}
+          </select>
+        )}
         <button type="button" disabled={pending} onClick={save} className="btn-primary text-xs">
           {pending ? "Saving…" : "Save new time"}
         </button>

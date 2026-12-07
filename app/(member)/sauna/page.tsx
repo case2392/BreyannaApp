@@ -13,7 +13,14 @@ import {
   saunaMemberships,
   upcomingSaunaBookings,
 } from "@/lib/sauna";
-import { clockLabel, composeWaiver, dayKey, dayLabelLong, rangeLabel } from "@/lib/saunaShared";
+import {
+  clockLabel,
+  composeWaiver,
+  dayKey,
+  dayLabelLong,
+  lengthsLabel,
+  rangeLabel,
+} from "@/lib/saunaShared";
 import { hasSignedWaiver } from "@/lib/saunaWaiver";
 import { SaunaBooker, type SaunaDay } from "@/components/SaunaBooker";
 import { SaunaCancelButton } from "@/components/SaunaCancelButton";
@@ -24,7 +31,7 @@ export const dynamic = "force-dynamic";
 export default async function SaunaPage({
   searchParams,
 }: {
-  searchParams: { slot?: string; status?: string; session_id?: string };
+  searchParams: { slot?: string; len?: string; status?: string; session_id?: string };
 }) {
   const user = (await getCurrentUser())!;
   // Back from paying for a sauna plan: make sure it's active right away.
@@ -89,6 +96,7 @@ export default async function SaunaPage({
       sessions: a.sessions.map((x) => ({
         start: x.start.toISOString(),
         range: rangeLabel(x.start, x.end),
+        minutes: x.minutes,
         privacy: x.privacy,
         spotsLeft: x.spotsLeft,
         mine: x.mine,
@@ -146,7 +154,7 @@ export default async function SaunaPage({
         <h1 className="text-2xl font-bold">{s.name}</h1>
         <p className="mt-1 max-w-2xl text-sm text-ink-600">{s.description}</p>
         <p className="mt-1 text-xs text-ink-500">
-          {s.sessionMinutes}-minute sessions, any time during open hours · private, or open to
+          {lengthsLabel(s)} sessions, any time during open hours · private, or open to
           other members (up to {s.capacity} at once)
         </p>
       </div>
@@ -233,7 +241,7 @@ export default async function SaunaPage({
                       <span className="badge bg-green-100 text-green-700">Now</span>
                     ) : (
                       <span className="flex flex-col items-end gap-1">
-                        {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} />}
+                        {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={s.lengths} />}
                         <SaunaCancelButton
                           id={b.id}
                           late={late}
@@ -268,6 +276,7 @@ export default async function SaunaPage({
         capacity={s.capacity}
         cancelHours={s.cancelHours}
         initialSlot={searchParams.slot ?? null}
+        initialMinutes={Number(searchParams.len) || null}
         rules={{ ...s, guidelines: "", description: "" }}
         nowIso={now.toISOString()}
         justPurchased={searchParams.status === "success"}

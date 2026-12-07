@@ -18,12 +18,14 @@ function refresh() {
   revalidatePath("/bookings");
   revalidatePath("/account");
   revalidatePath("/admin/sauna");
+  revalidatePath("/admin/members/[id]", "page");
 }
 
 // ---- Members ---------------------------------------------------------------
 
 export async function bookMySauna(input: {
   startsAt: string;
+  minutes?: number;
   people?: number;
   guestNames?: string;
   privacy?: "PRIVATE" | "OPEN";
@@ -58,7 +60,7 @@ export async function saveSaunaSettingsForm(_prev: unknown, formData: FormData) 
     enabled: formData.get("enabled") === "on",
     name: formData.get("name"),
     description: formData.get("description"),
-    sessionMinutes: formData.get("sessionMinutes"),
+    lengths: String(formData.get("lengths") || ""),
     bufferMinutes: formData.get("bufferMinutes"),
     maxPeople: formData.get("maxPeople"),
     capacity: formData.get("capacity"),
@@ -99,6 +101,7 @@ export async function staffBookSauna(_prev: unknown, formData: FormData) {
     userId,
     startsAt,
     people: Number(formData.get("people")) || 1,
+    minutes: Number(formData.get("minutes")) || undefined,
     privacy: formData.get("privacy") === "OPEN" ? "OPEN" : "PRIVATE",
     guestNames: String(formData.get("guestNames") || ""),
     staff: true,
@@ -173,17 +176,17 @@ export async function signMySaunaWaiver(input: {
   return res;
 }
 
-export async function rescheduleMySauna(bookingId: string, startsAt: string) {
+export async function rescheduleMySauna(bookingId: string, startsAt: string, minutes?: number) {
   const user = await getCurrentUser();
   if (!user) return { ok: false as const, error: "Please sign in." };
-  const res = await rescheduleSauna(bookingId, startsAt, { userId: user.id });
+  const res = await rescheduleSauna(bookingId, startsAt, { userId: user.id, minutes });
   if (res.ok) refresh();
   return res;
 }
 
-export async function staffRescheduleSauna(bookingId: string, startsAt: string) {
+export async function staffRescheduleSauna(bookingId: string, startsAt: string, minutes?: number) {
   await requireStaff();
-  const res = await rescheduleSauna(bookingId, startsAt, { staff: true });
+  const res = await rescheduleSauna(bookingId, startsAt, { staff: true, minutes });
   if (res.ok) refresh();
   return res;
 }

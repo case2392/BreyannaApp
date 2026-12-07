@@ -176,6 +176,8 @@ export type SaunaBookInput = {
   // "PRIVATE" (whole sauna) or "OPEN" (others can join). Joining someone's
   // open session is always "OPEN".
   privacy?: "PRIVATE" | "OPEN";
+  // Session length in minutes — one of the sauna's length choices.
+  minutes?: number;
   // Staff booking on a member's behalf: skips notice/daily limit, and with
   // comp=true doesn't use a session.
   staff?: boolean;
@@ -196,6 +198,9 @@ export async function bookSauna(
   const day = dayKey(start);
   let people = Math.min(s.maxPeople, Math.max(1, Math.round(input.people ?? 1)));
   const privacy: "PRIVATE" | "OPEN" = input.privacy === "OPEN" ? "OPEN" : "PRIVATE";
+  const wanted = Math.round(Number(input.minutes) || s.lengths[0]);
+  if (!s.lengths.includes(wanted))
+    return { ok: false, error: `Sessions are ${s.lengths.join(" or ")} minutes — please pick one.` };
 
   // Any start time inside open hours works, as long as it keeps clear of
   // other sessions (with the gap between) — or joins an open session that
@@ -211,9 +216,10 @@ export async function bookSauna(
     privacy,
     people,
     ignoreNotice: input.staff,
+    minutes: wanted,
   });
   if (!check.ok) {
-    const next = check.mine ? null : nextFreeStart(start, s, busy, nowStudio, input.staff);
+    const next = check.mine ? null : nextFreeStart(start, s, busy, nowStudio, input.staff, wanted);
     return {
       ok: false,
       error: check.reason + (next ? ` The next open time that day is ${clockLabel(next)}.` : ""),
@@ -303,7 +309,9 @@ export async function bookSauna(
     membershipId = cover;
   }
 
-  const end = new Date(start.getTime() + s.sessionMinutes * MIN);
+  // Joining an open session takes that session's length.
+  const minutes = check.minutes;
+  const end = new Date(start.getTime() + minutes * MIN);
   try {
     const booking = await prisma.$transaction(
       async (tx) => {
@@ -355,7 +363,7 @@ export async function bookSauna(
     );
 
     // Confirmations (best effort — never block the booking).
-    const when = `${dayLabelLong(start)}, ${rangeLabel(start, end)}`;
+    const when = `${dayLabelLong(start)}, ${rangeLabel(start, end)} (${minutes} min)`;
     await notifyStudio(
       `Sauna booked: ${user.firstName} ${user.lastName}`,
       `${user.firstName} ${user.lastName} booked the sauna for ${when}` +
@@ -460,7 +468,7 @@ export function upcomingSaunaBookings(userId: string) {
 export async function rescheduleSauna(
   bookingId: string,
   startsAtIso: string,
-  opts: { userId?: string; staff?: boolean }
+  opts: { userId?: string; staff?: boolean; minutes?: number }
 ): Promise<{ ok: true; when: string } | { ok: false; error: string }> {
   const b = await prisma.saunaBooking.findUnique({ where: { id: bookingId }, include: { user: true } });
   if (!b || (opts.userId && b.userId !== opts.userId)) return { ok: false, error: "Booking not found." };
@@ -478,7 +486,13 @@ export async function rescheduleSauna(
   }
   const start = new Date(startsAtIso);
   if (isNaN(start.getTime())) return { ok: false, error: "Please choose a day and time." };
-  if (start.getTime() === b.startsAt.getTime()) return { ok: false, error: "That's already your time." };
+  // Keep the booking's length unless a new one was chosen.
+  const oldMinutes = Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / MIN);
+  const wanted = Math.round(Number(opts.minutes) || oldMinutes);
+  if (wanted !== oldMinutes && !s.lengths.includes(wanted))
+    return { ok: false, error: `Sessions are ${s.lengths.join(" or ")} minutes — please pick one.` };
+  if (start.getTime() === b.startsAt.getTime() && wanted === oldMinutes)
+    return { ok: false, error: "That's already your time." };
   if (!opts.staff) {
     const last = new Date(`${dayKey(now)}T00:00:00Z`).getTime() + s.bookAheadDays * 24 * 60 * MIN;
     if (start.getTime() >= last) return { ok: false, error: `You can book up to ${s.bookAheadDays} days ahead.` };
@@ -490,9 +504,14 @@ export async function rescheduleSauna(
     (x) => !(x.mine && x.startsAt.getTime() === b.startsAt.getTime())
   );
   const privacy = b.privacy === "OPEN" ? "OPEN" : "PRIVATE";
-  const check = checkStart(start, s, busy, now, { privacy, people: b.people, ignoreNotice: opts.staff });
+  const check = checkStart(start, s, busy, now, {
+    privacy,
+    people: b.people,
+    ignoreNotice: opts.staff,
+    minutes: wanted,
+  });
   if (!check.ok) {
-    const next = check.mine ? null : nextFreeStart(start, s, busy, now, opts.staff);
+    const next = check.mine ? null : nextFreeStart(start, s, busy, now, opts.staff, wanted);
     return { ok: false, error: check.reason + (next ? ` The next open time that day is ${clockLabel(next)}.` : "") };
   }
   // One session a day (not counting this one).
@@ -507,7 +526,7 @@ export async function rescheduleSauna(
     });
     if (mine >= s.dailyLimit) return { ok: false, error: "You already have a sauna session that day." };
   }
-  const end = new Date(start.getTime() + s.sessionMinutes * MIN);
+  const end = new Date(start.getTime() + check.minutes * MIN);
   try {
     await prisma.$transaction(
       async (tx) => {
@@ -538,7 +557,7 @@ export async function rescheduleSauna(
       return { ok: false, error: "Sorry — that time was just taken. Please pick another." };
     throw e;
   }
-  const when = `${dayLabelLong(start)}, ${rangeLabel(start, end)}`;
+  const when = `${dayLabelLong(start)}, ${rangeLabel(start, end)} (${check.minutes} min)`;
   const was = `${dayLabelLong(b.startsAt)}, ${rangeLabel(b.startsAt, b.endsAt)}`;
   await notifyStudio(
     `Sauna time changed: ${b.user.firstName} ${b.user.lastName}`,
@@ -554,3 +573,52 @@ export async function rescheduleSauna(
   }
   return { ok: true, when };
 }
+
+// A member's sauna at a glance — what they have left, how often they come,
+// what's coming up and their history. Shown on their Account page and on
+// their CRM profile.
+export async function saunaUsage(userId: string) {
+  const now = studioNow();
+  const { start: monthStart, end: monthEnd } = monthRange(now);
+  const visitedWhere = {
+    userId,
+    OR: [{ status: "ATTENDED" }, { status: "BOOKED", endsAt: { lte: now } }],
+  };
+  const [access, bookings, visits, thisMonth, noShows, lateCancels, firstVisit] = await Promise.all([
+    saunaMemberships(userId),
+    prisma.saunaBooking.findMany({
+      where: { userId },
+      orderBy: { startsAt: "desc" },
+      take: 60,
+      include: { membership: { include: { plan: { select: { name: true, kind: true, category: true } } } } },
+    }),
+    prisma.saunaBooking.count({ where: visitedWhere }),
+    prisma.saunaBooking.count({
+      where: {
+        userId,
+        startsAt: { gte: monthStart, lt: monthEnd },
+        OR: [{ status: { in: ["BOOKED", "ATTENDED", "NO_SHOW"] } }, { lateCancel: true }],
+      },
+    }),
+    prisma.saunaBooking.count({ where: { userId, status: "NO_SHOW" } }),
+    prisma.saunaBooking.count({ where: { userId, status: "CANCELLED", lateCancel: true } }),
+    prisma.saunaBooking.findFirst({ where: visitedWhere, orderBy: { startsAt: "asc" }, select: { startsAt: true } }),
+  ]);
+  const included = await Promise.all(
+    access.included.map(async (m) => {
+      const used = await includedUsedInMonth(m.id, now);
+      return { id: m.id, name: m.plan.name, perMonth: m.plan.saunaPerMonth, used, left: Math.max(0, m.plan.saunaPerMonth - used) };
+    })
+  );
+  const isUpcoming = (b: (typeof bookings)[number]) => b.status === "BOOKED" && b.endsAt > now;
+  return {
+    now,
+    unlimited: access.unlimited ? { name: access.unlimited.plan.name } : null,
+    included,
+    packCredits: access.credits,
+    stats: { visits, thisMonth, noShows, lateCancels, firstVisit: firstVisit?.startsAt ?? null },
+    upcoming: bookings.filter(isUpcoming).reverse(),
+    history: bookings.filter((b) => !isUpcoming(b)),
+  };
+}
+export type SaunaUsage = Awaited<ReturnType<typeof saunaUsage>>;
