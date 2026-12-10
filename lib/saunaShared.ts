@@ -209,6 +209,7 @@ export function windowsFor(day: string, s: SaunaSettings): { start: Date; end: D
 
 // Something already in the sauna's calendar: a booking or a blocked-off time.
 export type Busy = {
+  id?: string;
   startsAt: Date;
   endsAt: Date;
   mine?: boolean;

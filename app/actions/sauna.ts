@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isStaff } from "@/lib/auth";
-import { bookSauna, cancelSauna, rescheduleSauna, saveSaunaSettings } from "@/lib/sauna";
+import { bookSauna, cancelSauna, editSaunaBooking, rescheduleSauna, saveSaunaSettings, type SaunaEdit } from "@/lib/sauna";
 import { signWaiver } from "@/lib/saunaWaiver";
 import { SAUNA_PROGRAMS } from "@/lib/saunaPrograms";
 import { DAY_NAMES, MAX_WINDOWS, normalizeSaunaSettings } from "@/lib/saunaShared";
@@ -195,6 +195,14 @@ export async function rescheduleMySauna(bookingId: string, startsAt: string, min
 export async function staffRescheduleSauna(bookingId: string, startsAt: string, minutes?: number) {
   await requireStaff();
   const res = await rescheduleSauna(bookingId, startsAt, { staff: true, minutes });
+  if (res.ok) refresh();
+  return res;
+}
+
+// Staff: change a booking's time, length, private/open and program.
+export async function staffEditSauna(bookingId: string, edit: SaunaEdit) {
+  await requireStaff();
+  const res = await editSaunaBooking(bookingId, edit, { staff: true });
   if (res.ok) refresh();
   return res;
 }

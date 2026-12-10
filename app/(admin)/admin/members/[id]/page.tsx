@@ -15,6 +15,7 @@ import { studioNow } from "@/lib/time";
 import { stripe, stripeEnabled } from "@/lib/stripe";
 import { getSaunaSettings, saunaUsage } from "@/lib/sauna";
 import { SaunaUsagePanel } from "@/components/SaunaUsage";
+import { activePrograms } from "@/lib/saunaPrograms";
 import {
   GrantMembership,
   DeleteMemberButton,
@@ -521,6 +522,12 @@ export default async function MemberDetailPage({
             staff
             cancelHours={saunaSettings.cancelHours}
             lengths={saunaSettings.lengths}
+            programs={activePrograms(saunaSettings.programs).map((p) => ({
+              key: p.key,
+              name: p.name,
+              emoji: p.emoji,
+              minutes: p.minutes,
+            }))}
           />
         </div>
       </div>

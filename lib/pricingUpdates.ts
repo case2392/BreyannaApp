@@ -374,3 +374,27 @@ export async function renameFoundingToAdultUnlimited() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: Dwell Collective includes unlimited sauna (the studio's rule). If
+// its "Sauna included" setting is anything else — e.g. the plan was created or
+// renamed after the first sauna setup ran — set it to Unlimited, once.
+const COLLECTIVE_SAUNA_FLAG = "collectiveSaunaUnlimitedDec2026";
+export async function ensureCollectiveSauna() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: COLLECTIVE_SAUNA_FLAG } })) return;
+    const res = await prisma.membershipPlan.updateMany({
+      where: {
+        category: "CLASS",
+        name: { contains: "collective", mode: "insensitive" },
+        requiresPlanIds: null,
+        saunaPerMonth: { not: -1 },
+      },
+      data: { saunaPerMonth: -1 },
+    });
+    await prisma.appSetting.create({
+      data: { key: COLLECTIVE_SAUNA_FLAG, value: JSON.stringify({ at: new Date().toISOString(), updated: res.count }) },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}

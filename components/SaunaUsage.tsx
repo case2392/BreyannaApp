@@ -5,6 +5,7 @@ import { programName } from "@/lib/saunaPrograms";
 import { SaunaCancelButton } from "@/components/SaunaCancelButton";
 import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
 import { SaunaBookingActions } from "@/components/admin/SaunaAdmin";
+import { SaunaEditBooking, type EditProgramOption } from "@/components/admin/SaunaEditBooking";
 
 type Booking = SaunaUsage["history"][number];
 
@@ -44,11 +45,14 @@ export function SaunaUsagePanel({
   staff = false,
   cancelHours,
   lengths,
+  programs = [],
 }: {
   usage: SaunaUsage;
   staff?: boolean;
   cancelHours: number;
   lengths: number[];
+  // Staff editing: the health programs to choose from.
+  programs?: EditProgramOption[];
 }) {
   const { now, stats } = usage;
   const monthName = now.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
@@ -171,12 +175,14 @@ export function SaunaUsagePanel({
                           past={false}
                           usesSession={b.creditsUsed > 0 || b.usedIncluded}
                         />
-                        <SaunaRescheduleButton
+                        <SaunaEditBooking
                           id={b.id}
                           startIso={b.startsAt.toISOString()}
                           minutes={mins(b)}
-                          lengths={b.program ? [] : lengths}
-                          staff
+                          privacy={b.privacy}
+                          program={b.program}
+                          programs={programs}
+                          lengths={lengths}
                         />
                       </>
                     ) : (

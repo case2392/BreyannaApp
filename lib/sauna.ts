@@ -8,7 +8,7 @@ import { studioNow, toStudioWallClock } from "./time";
 import { notifyStudio } from "./notify";
 import { sendEmail } from "./messaging";
 import { applySaunaIncludedDefaults } from "./saunaDefaults";
-import { activePrograms, programName } from "./saunaPrograms";
+import { activePrograms, programByKey, programName } from "./saunaPrograms";
 import {
   type Busy,
   type Coverage,
@@ -158,6 +158,7 @@ async function busyBetween(from: Date, to: Date, userId?: string): Promise<Busy[
         endsAt: { gt: new Date(from.getTime() - 3 * 60 * MIN) },
       },
       select: {
+        id: true,
         startsAt: true,
         endsAt: true,
         userId: true,
@@ -174,6 +175,7 @@ async function busyBetween(from: Date, to: Date, userId?: string): Promise<Busy[
   ]);
   return [
     ...bookings.map((b) => ({
+      id: b.id,
       startsAt: b.startsAt,
       endsAt: b.endsAt,
       mine: b.userId === userId,
@@ -528,14 +530,23 @@ export function upcomingSaunaBookings(userId: string) {
   });
 }
 
-// Move a booking to a new time. Members can change their own session up to
-// the free-cancellation window before it; staff any time. The new time gets
+// Change a booking's time, length, private/open or health program.
+// Members can change their own time and length up to the free-cancellation
+// window before it; staff can change anything, any time. The new time gets
 // the same checks as a new booking (hours, gap between sessions, open
-// sessions); credits are unchanged.
-export async function rescheduleSauna(
+// sessions); credits are unchanged. Changing the program or length of an
+// open session that others have joined changes it for everyone in it.
+export type SaunaEdit = {
+  startsAt?: string;
+  minutes?: number;
+  privacy?: "PRIVATE" | "OPEN";
+  program?: string | null;
+};
+
+export async function editSaunaBooking(
   bookingId: string,
-  startsAtIso: string,
-  opts: { userId?: string; staff?: boolean; minutes?: number }
+  edit: SaunaEdit,
+  opts: { userId?: string; staff?: boolean }
 ): Promise<{ ok: true; when: string } | { ok: false; error: string }> {
   const b = await prisma.saunaBooking.findUnique({
     where: { id: bookingId },
@@ -545,7 +556,8 @@ export async function rescheduleSauna(
   if (b.status !== "BOOKED") return { ok: false, error: "This booking isn't active." };
   const s = await getSaunaSettings();
   const now = studioNow();
-  if (!opts.staff) {
+  const staff = Boolean(opts.staff);
+  if (!staff) {
     if (b.startsAt.getTime() <= now.getTime())
       return { ok: false, error: "This session has already started." };
     if (b.startsAt.getTime() - now.getTime() < s.cancelHours * 60 * MIN)
@@ -554,39 +566,75 @@ export async function rescheduleSauna(
         error: `It's within ${s.cancelHours} hours of your session, so it can't be moved online — please message Dwell by email or text and we'll help.`,
       };
   }
-  const start = new Date(startsAtIso);
+  const start = edit.startsAt ? new Date(edit.startsAt) : b.startsAt;
   if (isNaN(start.getTime())) return { ok: false, error: "Please choose a day and time." };
-  // Keep the booking's length unless a new one was chosen.
+  const moving = start.getTime() !== b.startsAt.getTime();
+
+  // What it becomes. Only staff change private/open and the program.
   const oldMinutes = Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / MIN);
-  const wanted = Math.round(Number(opts.minutes) || oldMinutes);
-  if (wanted !== oldMinutes && !s.lengths.includes(wanted))
-    return { ok: false, error: `Sessions are ${s.lengths.join(" or ")} minutes — please pick one.` };
-  if (start.getTime() === b.startsAt.getTime() && wanted === oldMinutes)
-    return { ok: false, error: "That's already your time." };
-  if (!opts.staff) {
+  const oldPrivacy = b.privacy === "OPEN" ? "OPEN" : "PRIVATE";
+  const privacy: "PRIVATE" | "OPEN" = staff && edit.privacy ? edit.privacy : oldPrivacy;
+  const program = staff && edit.program !== undefined ? edit.program || null : b.program;
+  const def = program ? programByKey(program) : null;
+  if (program && !def) return { ok: false, error: "That sauna program isn't available." };
+  let wanted: number;
+  if (def) {
+    // A new program sets the length; an unchanged one keeps it.
+    wanted =
+      program !== b.program
+        ? s.programs.find((x) => x.key === program)?.minutes ?? def.minutes
+        : oldMinutes;
+  } else {
+    wanted = Math.round(Number(edit.minutes) || oldMinutes);
+    if (wanted !== oldMinutes && !s.lengths.includes(wanted))
+      return { ok: false, error: `Sessions are ${s.lengths.join(" or ")} minutes — please pick one.` };
+  }
+  if (!moving && wanted === oldMinutes && program === b.program && privacy === oldPrivacy)
+    return { ok: false, error: "Nothing changed." };
+  if (!staff) {
     const last = new Date(`${dayKey(now)}T00:00:00Z`).getTime() + s.bookAheadDays * 24 * 60 * MIN;
     if (start.getTime() >= last) return { ok: false, error: `You can book up to ${s.bookAheadDays} days ahead.` };
   }
+
+  // Others in the same open session (they stay put if this one moves).
+  const companions = await prisma.saunaBooking.findMany({
+    where: { id: { not: b.id }, startsAt: b.startsAt, status: { in: ["BOOKED", "ATTENDED", "NO_SHOW"] } },
+    include: { user: true },
+  });
+  const groupChange = !moving && companions.length > 0 && (wanted !== oldMinutes || program !== b.program);
+  if (!moving && companions.length > 0 && privacy === "PRIVATE")
+    return {
+      ok: false,
+      error: `${companions.length} other ${companions.length === 1 ? "person has" : "people have"} joined this open session (${companions
+        .map((c) => c.user.firstName)
+        .join(", ")}), so it can't be made private. Keep it open, or move them first.`,
+    };
+
   const day = dayKey(start);
   const dayStartMs = new Date(`${day}T00:00:00Z`).getTime();
-  // Everything else in the sauna that day (not this booking).
+  const skip = new Set([b.id, ...(groupChange ? companions.map((c) => c.id) : [])]);
+  // Everything else in the sauna that day.
   const busy = (await busyBetween(new Date(dayStartMs), new Date(dayStartMs + 24 * 60 * MIN), b.userId)).filter(
-    (x) => !(x.mine && x.startsAt.getTime() === b.startsAt.getTime())
+    (x) => !(x.id && skip.has(x.id))
   );
-  const privacy = b.privacy === "OPEN" ? "OPEN" : "PRIVATE";
+  const people = b.people + (groupChange ? companions.reduce((n, c) => n + c.people, 0) : 0);
   const check = checkStart(start, s, busy, now, {
     privacy,
-    people: b.people,
-    ignoreNotice: opts.staff,
+    people,
+    ignoreNotice: staff,
     minutes: wanted,
   });
   if (!check.ok) {
-    const next = check.mine ? null : nextFreeStart(start, s, busy, now, opts.staff, wanted);
+    const next = check.mine ? null : nextFreeStart(start, s, busy, now, staff, wanted);
     return { ok: false, error: check.reason + (next ? ` The next open time that day is ${clockLabel(next)}.` : "") };
   }
+  // Moving into someone's open session: share its program and length.
+  const finalMinutes = check.minutes;
+  const finalProgram = check.joining ? check.program ?? null : program;
+
   // The plan that paid for it has to cover the new day too (members only —
   // staff can move anything).
-  if (!opts.staff && b.membership) {
+  if (!staff && moving && b.membership) {
     const plan = b.membership.plan;
     const isPack = plan.category === "SAUNA" && plan.kind !== "UNLIMITED";
     if (!isPack) {
@@ -610,7 +658,7 @@ export async function rescheduleSauna(
     }
   }
   // One session a day (not counting this one).
-  if (!opts.staff && s.dailyLimit > 0 && dayKey(b.startsAt) !== day) {
+  if (!staff && s.dailyLimit > 0 && dayKey(b.startsAt) !== day) {
     const mine = await prisma.saunaBooking.count({
       where: {
         userId: b.userId,
@@ -621,14 +669,15 @@ export async function rescheduleSauna(
     });
     if (mine >= s.dailyLimit) return { ok: false, error: "You already have a sauna session that day." };
   }
-  const end = new Date(start.getTime() + check.minutes * MIN);
+
+  const end = new Date(start.getTime() + finalMinutes * MIN);
   try {
     await prisma.$transaction(
       async (tx) => {
         const gap = s.bufferMinutes * MIN;
         const inWay = await tx.saunaBooking.findMany({
           where: {
-            id: { not: b.id },
+            id: { notIn: Array.from(skip) },
             status: { in: ["BOOKED", "ATTENDED", "NO_SHOW"] },
             startsAt: { lt: new Date(end.getTime() + gap) },
             endsAt: { gt: new Date(start.getTime() - gap) },
@@ -639,11 +688,17 @@ export async function rescheduleSauna(
         if (inWay.length > same.length) throw new Error("TAKEN");
         if (same.length > 0 && (privacy === "PRIVATE" || same.some((x) => x.privacy === "PRIVATE")))
           throw new Error("TAKEN");
-        if (same.reduce((n, x) => n + x.people, 0) + b.people > s.capacity) throw new Error("TAKEN");
+        if (same.reduce((n, x) => n + x.people, 0) + people > s.capacity) throw new Error("TAKEN");
+        const data = { startsAt: start, endsAt: end, privacy, program: finalProgram };
         await tx.saunaBooking.update({
           where: { id: b.id },
-          data: { startsAt: start, endsAt: end, reminderSentAt: null },
+          data: { ...data, ...(moving ? { reminderSentAt: null } : {}) },
         });
+        if (groupChange)
+          await tx.saunaBooking.updateMany({
+            where: { id: { in: companions.map((c) => c.id) } },
+            data: { endsAt: end, program: finalProgram },
+          });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
@@ -652,21 +707,39 @@ export async function rescheduleSauna(
       return { ok: false, error: "Sorry — that time was just taken. Please pick another." };
     throw e;
   }
-  const when = `${dayLabelLong(start)}, ${rangeLabel(start, end)} (${check.minutes} min)`;
+
+  const progName = programName(finalProgram);
+  const when = `${dayLabelLong(start)}, ${rangeLabel(start, end)} (${finalMinutes} min)`;
   const was = `${dayLabelLong(b.startsAt)}, ${rangeLabel(b.startsAt, b.endsAt)}`;
+  const details =
+    `${when}` +
+    (progName ? ` · ${progName} program` : " · just sauna") +
+    ` · ${privacy === "OPEN" ? "open session" : "private"}`;
   await notifyStudio(
-    `Sauna time changed: ${b.user.firstName} ${b.user.lastName}`,
-    `${b.user.firstName} ${b.user.lastName}'s sauna session moved from ${was} to ${when}` +
-      (opts.staff ? " (changed by staff)." : ".")
+    `Sauna session changed: ${b.user.firstName} ${b.user.lastName}`,
+    `${b.user.firstName} ${b.user.lastName}'s sauna session (was ${was}) is now ${details}` +
+      (groupChange ? ` — also updated for ${companions.map((c) => c.user.firstName).join(", ")}` : "") +
+      (staff ? " (changed by staff)." : ".")
   );
-  if (b.user.email) {
+  const notify = [b.user, ...(groupChange ? companions.map((c) => c.user) : [])];
+  for (const u of notify) {
+    if (!u.email) continue;
     await sendEmail(
-      b.user.email,
-      `Your sauna session is now ${when}`,
-      `Hi ${b.user.firstName},\n\nYour sauna session has moved to ${when} (it was ${was}).\n\nSee you soon!\nDwell Studio`
+      u.email,
+      `Your sauna session has been updated`,
+      `Hi ${u.firstName},\n\nYour sauna session is now:\n${details}\n\n(It was ${was}.)\n\nSee you soon!\nDwell Studio`
     ).catch(() => {});
   }
-  return { ok: true, when };
+  return { ok: true, when: details };
+}
+
+// Members' "Change time": a new time (and optionally length).
+export function rescheduleSauna(
+  bookingId: string,
+  startsAtIso: string,
+  opts: { userId?: string; staff?: boolean; minutes?: number }
+) {
+  return editSaunaBooking(bookingId, { startsAt: startsAtIso, minutes: opts.minutes }, opts);
 }
 
 // A member's sauna at a glance — what they have left, how often they come,

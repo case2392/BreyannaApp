@@ -1,5 +1,5 @@
 import { activePrograms, programByKey, programName } from "@/lib/saunaPrograms";
-import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
+import { SaunaEditBooking } from "@/components/admin/SaunaEditBooking";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { studioNow } from "@/lib/time";
@@ -113,6 +113,13 @@ export default async function AdminSaunaPage() {
     { done: s.enabled, text: "Turn on sauna booking (below)" },
   ];
 
+  const editPrograms = activePrograms(s.programs).map((p) => ({
+    key: p.key,
+    name: p.name,
+    emoji: p.emoji,
+    minutes: p.minutes,
+  }));
+
   function Row({ b }: { b: (typeof bookings)[number] }) {
     const past = b.startsAt.getTime() <= now.getTime();
     return (
@@ -164,7 +171,15 @@ export default async function AdminSaunaPage() {
             usesSession={b.creditsUsed > 0}
           />
           {b.status === "BOOKED" && !past && (
-            <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={b.program ? [] : s.lengths} staff />
+            <SaunaEditBooking
+              id={b.id}
+              startIso={b.startsAt.toISOString()}
+              minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)}
+              privacy={b.privacy}
+              program={b.program}
+              programs={editPrograms}
+              lengths={s.lengths}
+            />
           )}
         </span>
       </li>
