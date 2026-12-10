@@ -6,6 +6,8 @@ import { bookMySauna } from "@/app/actions/sauna";
 import { BuyButton } from "@/components/BuyButton";
 import { PriceTag } from "@/components/PriceTag";
 import { SaunaWaiverDialog } from "@/components/SaunaWaiverDialog";
+import { SaunaProgramPicker } from "@/components/SaunaProgramPicker";
+import { type SaunaProgram, SAUNA_BEFORE_CLASS, programByKey } from "@/lib/saunaPrograms";
 import {
   type Busy,
   type Coverage,
@@ -29,13 +31,23 @@ export type SaunaDay = {
     start: string;
     range: string;
     minutes: number;
+    program: string | null;
+    host: string | null;
     privacy: "OPEN" | "PRIVATE";
     spotsLeft: number;
     mine: boolean;
     joinable: boolean;
   }[];
   suggestions: { start: string; label: string }[];
-  busy: { s: string; e: string; mine?: boolean; blocked?: boolean; people?: number; privacy?: string }[];
+  busy: {
+    s: string;
+    e: string;
+    mine?: boolean;
+    blocked?: boolean;
+    people?: number;
+    privacy?: string;
+    program?: string | null;
+  }[];
 };
 
 const toBusy = (d: SaunaDay): Busy[] =>
@@ -77,6 +89,9 @@ export function SaunaBooker({
   cancelHours,
   initialSlot,
   initialMinutes,
+  initialProgram,
+  programs,
+  classes,
   justPurchased,
   rules,
   nowIso,
@@ -93,6 +108,12 @@ export function SaunaBooker({
   cancelHours: number;
   initialSlot: string | null;
   initialMinutes?: number | null;
+  initialProgram?: string | null;
+  // Sunlighten health programs members can choose.
+  programs: SaunaProgram[];
+  // The member's booked classes (studio wall-clock ISO), for before/after
+  // class advice.
+  classes: { start: string; end: string; name: string }[];
   justPurchased: boolean;
   // Sauna hours/rules and the studio's "now", to check any typed time.
   rules: SaunaSettings;
@@ -100,11 +121,19 @@ export function SaunaBooker({
 }) {
   const router = useRouter();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
-  // Session length (e.g. 30 or 45 minutes).
+  // What kind of session: a program key, "JUST" (just sauna), or not chosen.
+  const [kind, setKind] = useState<string | null>(
+    initialProgram && (initialProgram === "JUST" || programs.some((p) => p.key === initialProgram))
+      ? initialProgram
+      : null
+  );
+  const prog = programs.find((p) => p.key === kind) ?? null;
+  // Just sauna: session length (e.g. 30 or 45 minutes).
   const lengths = rules.lengths;
-  const [minutes, setMinutes] = useState(
+  const [justMinutes, setJustMinutes] = useState(
     initialMinutes && lengths.includes(initialMinutes) ? initialMinutes : lengths[0]
   );
+  const minutes = prog ? prog.minutes : justMinutes;
   // Free start times for each day at the chosen length.
   const free = useMemo(() => {
     const out: Record<string, { start: string; label: string }[]> = {};
@@ -140,6 +169,24 @@ export function SaunaBooker({
   const current = days.find((d) => d.day === day);
   const suggestions = (current && free[current.day]) || [];
 
+  // Keep a picked time only if it still fits a new length.
+  function keepIfFits(n: number) {
+    if (!slot) return;
+    const d = days.find((x) => slot.startsWith(x.day));
+    const at = new Date(slot);
+    const fits =
+      d &&
+      (checkStart(at, rules, toBusy(d), now, { privacy: "PRIVATE", minutes: n }).ok ||
+        checkStart(at, rules, toBusy(d), now, { privacy: "OPEN", minutes: n }).ok);
+    if (!fits) setSlot(null);
+  }
+  function chooseKind(k: string) {
+    setKind(k);
+    setError(null);
+    const p = programs.find((x) => x.key === k);
+    keepIfFits(p ? p.minutes : justMinutes);
+  }
+
   // The chosen time, re-checked against the day's bookings.
   const chosen = useMemo(() => {
     if (!slot) return null;
@@ -153,12 +200,17 @@ export function SaunaBooker({
     // Joining an open session = its length.
     const len = joining && r.ok ? r.minutes : minutes;
     const end = new Date(startDate.getTime() + len * 60000);
+    const host = joining ? d.sessions.find((x) => x.start === slot) ?? null : null;
     return {
       start: slot,
+      end: end.toISOString(),
       d,
       range: rangeLabel(startDate, end),
       minutes: len,
       joining,
+      // Joining: the open session's program and who booked it.
+      program: joining && r.ok ? r.program ?? null : null,
+      host: host?.host ?? null,
       spotsLeft: r.ok ? r.spotsLeft : rules.capacity,
     };
   }, [slot, days, rules, now, minutes]);
@@ -202,6 +254,38 @@ export function SaunaBooker({
   const joining = Boolean(chosen?.joining);
   const maxHere = joining ? Math.min(maxPeople, chosen?.spotsLeft ?? 1) : maxPeople;
   const needPrivacyChoice = Boolean(chosen) && !joining && privacy === null;
+  const needKind = Boolean(chosen) && !joining && !kind;
+  // The program for this booking: the open session's when joining.
+  const bookingProgram = joining ? programByKey(chosen?.program) : prog;
+
+  // Sauna and class the same day: advice, or a clash warning.
+  const classNote = (() => {
+    if (!chosen) return null;
+    const sS = new Date(chosen.start).getTime();
+    const sE = new Date(chosen.end).getTime();
+    const H = 3600e3;
+    for (const c of classes) {
+      const cS = new Date(c.start).getTime();
+      const cE = new Date(c.end).getTime();
+      const at = clockLabel(new Date(c.start));
+      if (sS < cE && cS < sE)
+        return { tone: "warn" as const, text: `This overlaps your ${c.name} class at ${at} — please pick another time.` };
+      if (cS >= sE && cS - sE <= 3 * H) {
+        const gap = Math.round((cS - sE) / 60000);
+        return {
+          tone: (bookingProgram?.beforeClass.ok === "after" || gap < 10 ? "warn" : "tip") as "warn" | "tip",
+          title: `You have ${c.name} at ${at} — ${gap} minutes after your sauna.`,
+          text: bookingProgram ? bookingProgram.beforeClass.text : SAUNA_BEFORE_CLASS[1],
+        };
+      }
+      if (sS >= cE && sS - cE <= 3 * H)
+        return {
+          tone: "good" as const,
+          text: `Right after your ${c.name} class — great timing. Sauna after class is ideal for recovery; drink water before you head in.`,
+        };
+    }
+    return null;
+  })();
 
   // What this booking costs and whether they can cover it.
   const month = chosen?.start.slice(0, 7) ?? "";
@@ -256,6 +340,7 @@ export function SaunaBooker({
       const res = await bookMySauna({
         startsAt: slot,
         minutes: chosen?.minutes ?? minutes,
+        program: joining ? null : prog?.key ?? null,
         people,
         guestNames,
         privacy: joining ? "OPEN" : privacy ?? "PRIVATE",
@@ -265,7 +350,10 @@ export function SaunaBooker({
         return;
       }
       setBooked(
-        chosen ? `${chosen.d.weekday}, ${chosen.d.date} · ${chosen.range} (${chosen.minutes} min)` : "your time"
+        chosen
+          ? `${chosen.d.weekday}, ${chosen.d.date} · ${chosen.range}` +
+              (bookingProgram ? ` · ${bookingProgram.name}` : ` (${chosen.minutes} min)`)
+          : "your time"
       );
       setSlot(null);
       router.refresh();
@@ -321,9 +409,20 @@ export function SaunaBooker({
         </div>
       )}
 
+      {/* Kind of session */}
+      <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-ink-500">
+        1. Choose your session
+      </h2>
+      <p className="mb-2 text-xs text-ink-500">
+        Our Sunlighten mPulse sauna has health programs designed for different goals — tap
+        “Details &amp; tips” to learn more. Joining someone&apos;s open session? You can skip
+        this — you&apos;ll do their program together.
+      </p>
+      <SaunaProgramPicker programs={programs} value={kind} onChange={chooseKind} lengths={lengths} />
+
       {/* Days */}
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-500">
-        1. Pick a day
+      <h2 className="mb-2 mt-6 text-sm font-semibold uppercase tracking-wide text-ink-500">
+        2. Pick a day
       </h2>
       <div className="scroll-nav -mx-4 gap-2 px-4 pb-2">
         {days.map((d) => {
@@ -363,7 +462,7 @@ export function SaunaBooker({
 
       {/* Times */}
       <h2 className="mb-2 mt-5 text-sm font-semibold uppercase tracking-wide text-ink-500">
-        2. Pick a time
+        3. Pick a time
       </h2>
       {!current || current.hours.length === 0 ? (
         <p className="rounded-xl bg-ink-50 px-4 py-3 text-sm text-ink-500">
@@ -371,7 +470,7 @@ export function SaunaBooker({
         </p>
       ) : (
         <div className="space-y-4">
-          {lengths.length > 1 && (
+          {kind === "JUST" && lengths.length > 1 && (
             <div>
               <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">
                 How long?
@@ -382,9 +481,9 @@ export function SaunaBooker({
                     key={n}
                     type="button"
                     role="radio"
-                    aria-checked={minutes === n}
+                    aria-checked={justMinutes === n}
                     onClick={() => {
-                      setMinutes(n);
+                      setJustMinutes(n);
                       setError(null);
                       // Keep a picked time only if it still fits.
                       if (slot) {
@@ -398,7 +497,7 @@ export function SaunaBooker({
                       }
                     }}
                     className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
-                      minutes === n
+                      justMinutes === n
                         ? "border-brand-600 bg-brand-600 text-white shadow-btn"
                         : "border-ink-200 bg-white text-ink-800 hover:border-brand-400 hover:bg-brand-50"
                     }`}
@@ -412,7 +511,7 @@ export function SaunaBooker({
 
           <p className="text-sm text-ink-600">
             <b>Open</b> {current.hours.join(" · ")}
-            {lengths.length === 1 ? ` · ${lengths[0]}-minute sessions` : ""}
+            {prog ? ` · ${prog.name} is ${prog.minutes} minutes` : kind === "JUST" && lengths.length === 1 ? ` · ${lengths[0]}-minute sessions` : ""}
           </p>
 
           {current.sessions.some((x) => x.joinable) && (
@@ -436,8 +535,15 @@ export function SaunaBooker({
                       }`}
                     >
                       {x.range}
+                      <span className={`block text-[11px] font-medium ${slot === x.start ? "text-white/90" : "text-ink-700"}`}>
+                        {programByKey(x.program)
+                          ? `${programByKey(x.program)!.emoji} ${programByKey(x.program)!.name}`
+                          : "🧖‍♀️ Just sauna"}{" "}
+                        · {x.minutes} min
+                      </span>
                       <span className={`block text-[11px] font-medium ${slot === x.start ? "text-white/90" : "text-ink-600"}`}>
-                        Open · {x.minutes} min · {x.spotsLeft} spot{x.spotsLeft === 1 ? "" : "s"} left
+                        {x.host ? `With ${x.host} · ` : ""}
+                        {x.spotsLeft} spot{x.spotsLeft === 1 ? "" : "s"} left
                       </span>
                     </button>
                   ))}
@@ -445,9 +551,15 @@ export function SaunaBooker({
             </div>
           )}
 
+          {!kind ? (
+            <p className="rounded-xl bg-ink-50 px-4 py-3 text-sm text-ink-600">
+              ☝️ Choose your session type above to see start times for a new session.
+            </p>
+          ) : (
+          <>
           <div>
             <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">
-              Available start times{lengths.length > 1 ? ` for ${minutes} minutes` : ""}
+              Available start times for {prog ? `${prog.name} (${minutes} min)` : `${minutes} minutes`}
             </p>
             {suggestions.length === 0 ? (
               <p className="text-sm text-ink-500">No more open times this day — try another day.</p>
@@ -532,6 +644,8 @@ export function SaunaBooker({
               sessions.
             </p>
           </div>
+          </>
+          )}
 
           {current.sessions.some((x) => !x.joinable) && (
             <p className="text-xs text-ink-500">
@@ -549,18 +663,49 @@ export function SaunaBooker({
       {chosen && (
         <div ref={panelRef} className="card mt-5 scroll-mt-24 border-brand-200 p-5">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-500">
-            3. Confirm
+            4. Confirm
           </h2>
           <p className="mt-1 text-lg font-semibold">
             {chosen.d.weekday}, {chosen.d.date} · {chosen.range}
           </p>
-          <p className="text-sm text-ink-600">{chosen.minutes}-minute session</p>
+          <p className="text-sm text-ink-600">
+            {bookingProgram
+              ? `${bookingProgram.emoji} ${bookingProgram.name} program · ${chosen.minutes} minutes`
+              : kind === "JUST" || joining
+              ? `🧖‍♀️ Just sauna · ${chosen.minutes} minutes`
+              : `${chosen.minutes}-minute session`}
+          </p>
+
+          {needKind && (
+            <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              ☝️ Choose your session type in step 1 to continue.
+            </p>
+          )}
 
           {joining ? (
-            <p className="mt-3 rounded-xl bg-clay-100/60 px-3 py-2 text-sm text-ink-700">
-              🤝 <b>Open session</b> — another member is going at this time. You&apos;re
-              joining them ({chosen.spotsLeft} of {capacity} spots left).
-            </p>
+            <div className="mt-3 rounded-xl bg-clay-100/60 px-3 py-2 text-sm text-ink-700">
+              <p>
+                🤝 <b>Open session</b> — you&apos;re joining{" "}
+                {chosen.host ? <b>{chosen.host}</b> : "another member"}
+                {bookingProgram ? (
+                  <>
+                    {" "}
+                    for <b>{bookingProgram.name}</b>
+                  </>
+                ) : null}{" "}
+                ({chosen.spotsLeft} of {capacity} spots left).
+              </p>
+              {prog && bookingProgram?.key !== prog.key && (
+                <p className="mt-1 text-xs text-ink-600">
+                  You chose {prog.name}, but this open session is{" "}
+                  {bookingProgram ? bookingProgram.name : "just sauna (no program)"} — everyone in
+                  the sauna shares one program. Pick another time for your own {prog.name} session.
+                </p>
+              )}
+              {bookingProgram && (
+                <p className="mt-1 text-xs text-ink-600">{bookingProgram.summary}</p>
+              )}
+            </div>
           ) : (
             <fieldset className="mt-4">
               <legend className="mb-2 text-sm font-medium text-ink-800">
@@ -576,7 +721,7 @@ export function SaunaBooker({
                   {
                     v: "OPEN" as const,
                     title: "🤝 Open",
-                    text: `Other members can join you, up to ${capacity} people. Great for connecting!`,
+                    text: `Other members can join you, up to ${capacity} people — they'll see your first name and program. Great for connecting!`,
                   },
                 ].map((o) => (
                   <label
@@ -670,7 +815,7 @@ export function SaunaBooker({
                     <div className="mt-3">
                       <BuyButton
                         planId={p.id}
-                        returnTo={`/sauna?slot=${encodeURIComponent(chosen.start)}&len=${chosen.minutes}`}
+                        returnTo={`/sauna?slot=${encodeURIComponent(chosen.start)}&len=${chosen.minutes}${kind ? `&prog=${kind}` : ""}`}
                         label="Choose"
                         className="btn-primary w-full text-sm"
                       />
@@ -683,6 +828,21 @@ export function SaunaBooker({
                   </p>
                 )}
               </div>
+            </div>
+          )}
+
+          {classNote && (
+            <div
+              className={`mt-4 rounded-xl px-3 py-2 text-sm ${
+                classNote.tone === "warn"
+                  ? "bg-amber-50 text-amber-900"
+                  : classNote.tone === "good"
+                  ? "bg-green-50 text-green-800"
+                  : "bg-brand-50 text-ink-800"
+              }`}
+            >
+              {"title" in classNote && classNote.title && <p className="font-semibold">🏃‍♀️ {classNote.title}</p>}
+              <p>{classNote.text}</p>
             </div>
           )}
 
@@ -705,7 +865,7 @@ export function SaunaBooker({
                 id="sauna-book-btn"
                 type="button"
                 className="btn-primary px-6"
-                disabled={pending || needPrivacyChoice}
+                disabled={pending || needPrivacyChoice || needKind}
                 onClick={book}
               >
                 {pending ? "Booking…" : signed ? "Book this time" : "Sign waiver & book"}

@@ -4,6 +4,8 @@
 // Times are naive studio wall-clock values held in a Date's UTC fields, like
 // class times (see lib/time.ts).
 
+import { type ProgramSetting, normalizeProgramSettings } from "./saunaPrograms";
+
 // Up to 4 open-hours windows a day (e.g. 6–9 AM, 11 AM–1 PM, 4–8 PM). No
 // windows = closed that day.
 export type SaunaWindow = { open: string; close: string };
@@ -16,8 +18,11 @@ export type SaunaSettings = {
   description: string;
   // Default session length (the first of `lengths`).
   sessionMinutes: number;
-  // Session lengths members can choose from (e.g. 30 or 45 minutes).
+  // Session lengths members can choose from (e.g. 30 or 45 minutes) when
+  // they book "just sauna" without a program.
   lengths: number[];
+  // Sunlighten health programs: on/off and minutes (see saunaPrograms.ts).
+  programs: ProgramSetting[];
   // Time between sessions to wipe down, restock towels and let it reheat.
   bufferMinutes: number;
   // Index 0 = Sunday … 6 = Saturday.
@@ -88,6 +93,7 @@ export const DEFAULT_SAUNA_SETTINGS: SaunaSettings = {
     "Unwind in our Sunlighten mPulse Discover full-spectrum infrared sauna. Book a private session just for you, or an open session other members can join.",
   sessionMinutes: 30,
   lengths: [30, 45],
+  programs: normalizeProgramSettings([]),
   bufferMinutes: 5,
   hours: [
     { windows: [] }, // Sun
@@ -171,6 +177,7 @@ export function normalizeSaunaSettings(raw: any): SaunaSettings {
       d.description,
     sessionMinutes: lengths[0],
     lengths,
+    programs: normalizeProgramSettings(raw?.programs),
     bufferMinutes: clampInt(buffer, 0, 120, d.bufferMinutes),
     hours,
     maxPeople: clampInt(raw?.maxPeople, 1, 8, d.maxPeople),
@@ -208,10 +215,20 @@ export type Busy = {
   blocked?: boolean;
   people?: number;
   privacy?: string;
+  // The health program, and the first name of who booked (open sessions).
+  program?: string | null;
+  host?: string | null;
 };
 
 export type StartCheck =
-  | { ok: true; joining: boolean; spotsLeft: number; minutes: number }
+  | {
+      ok: true;
+      joining: boolean;
+      spotsLeft: number;
+      minutes: number;
+      // Joining: the open session's program.
+      program?: string | null;
+    }
   | { ok: false; reason: string; mine?: boolean };
 
 const overlaps = (aS: number, aE: number, bS: number, bE: number) => aS < bE && bS < aE;
@@ -292,7 +309,13 @@ export function checkStart(
         ok: false,
         reason: left > 0 ? `Only ${left} spot${left === 1 ? "" : "s"} left in that open session.` : "That open session is full.",
       };
-    return { ok: true, joining: true, spotsLeft: left, minutes };
+    return {
+      ok: true,
+      joining: true,
+      spotsLeft: left,
+      minutes,
+      program: same.find((b) => b.program)?.program ?? null,
+    };
   }
   return { ok: true, joining: false, spotsLeft: s.capacity, minutes };
 }
@@ -354,6 +377,8 @@ export function daySummary(
         start,
         end,
         minutes: Math.round((end.getTime() - k) / MIN),
+        program: list.find((b) => b.program)?.program ?? null,
+        host: list[0].host ?? null,
         privacy: isOpen ? ("OPEN" as const) : ("PRIVATE" as const),
         spotsLeft: isOpen ? Math.max(0, s.capacity - used) : 0,
         mine: list.some((b) => b.mine),

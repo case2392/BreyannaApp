@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { SaunaUsage } from "@/lib/sauna";
 import { dayLabelLong, rangeLabel } from "@/lib/saunaShared";
+import { programName } from "@/lib/saunaPrograms";
 import { SaunaCancelButton } from "@/components/SaunaCancelButton";
 import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
 import { SaunaBookingActions } from "@/components/admin/SaunaAdmin";
@@ -152,6 +153,7 @@ export function SaunaUsagePanel({
                   <div className="font-semibold">{dayLabelLong(b.startsAt)}</div>
                   <div className="text-xs text-ink-500">
                     {rangeLabel(b.startsAt, b.endsAt)} · {mins(b)} min ·{" "}
+                    {programName(b.program) ? `${programName(b.program)} · ` : ""}
                     {b.privacy === "OPEN" ? "open session" : "private"}
                     {b.people > 1 ? ` · ${b.people} people` : ""}
                   </div>
@@ -173,7 +175,7 @@ export function SaunaUsagePanel({
                           id={b.id}
                           startIso={b.startsAt.toISOString()}
                           minutes={mins(b)}
-                          lengths={lengths}
+                          lengths={b.program ? [] : lengths}
                           staff
                         />
                       </>
@@ -184,7 +186,7 @@ export function SaunaUsagePanel({
                             id={b.id}
                             startIso={b.startsAt.toISOString()}
                             minutes={mins(b)}
-                            lengths={lengths}
+                            lengths={b.program ? [] : lengths}
                           />
                         )}
                         <SaunaCancelButton
@@ -217,6 +219,7 @@ export function SaunaUsagePanel({
                     <div className="font-medium">{dayLabelLong(b.startsAt)}</div>
                     <div className="text-xs text-ink-500">
                       {rangeLabel(b.startsAt, b.endsAt)} · {mins(b)} min
+                      {programName(b.program) ? ` · ${programName(b.program)}` : ""}
                       {b.people > 1 ? ` · ${b.people} people` : ""} · {paidWith(b)}
                     </div>
                     {b.status === "CANCELLED" && b.lateCancel && (

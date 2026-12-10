@@ -364,6 +364,9 @@ model SaunaBooking {
   // can join until the sauna is full).
   privacy      String   @default("PRIVATE")
   guestNames   String?
+  // Sunlighten mPulse health program for the session ("DETOX", "RELAX", …;
+  // see lib/saunaPrograms.ts). Null = just sauna, no program.
+  program      String?
   // The sauna membership used, and how many sessions it was charged (refunded
   // on a timely cancel).
   // The membership that covers the member: a sauna plan, or a class plan with

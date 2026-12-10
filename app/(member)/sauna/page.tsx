@@ -23,6 +23,8 @@ import {
 } from "@/lib/saunaShared";
 import { hasSignedWaiver } from "@/lib/saunaWaiver";
 import { SaunaBooker, type SaunaDay } from "@/components/SaunaBooker";
+import { SaunaGuide } from "@/components/SaunaProgramPicker";
+import { activePrograms, programName } from "@/lib/saunaPrograms";
 import { SaunaCancelButton } from "@/components/SaunaCancelButton";
 import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
 import { memberExtrasFor } from "@/lib/offers";
@@ -34,7 +36,7 @@ export const dynamic = "force-dynamic";
 export default async function SaunaPage({
   searchParams,
 }: {
-  searchParams: { slot?: string; len?: string; status?: string; session_id?: string };
+  searchParams: { slot?: string; len?: string; prog?: string; status?: string; session_id?: string };
 }) {
   const user = (await getCurrentUser())!;
   // Back from paying for a sauna plan: make sure it's active right away.
@@ -75,6 +77,19 @@ export default async function SaunaPage({
   // go first among the ways to pay.
   const saunaAddOns = extras.addOns.filter((a) => a.plan.category === "SAUNA");
 
+  // Their booked classes in the booking window — for sauna-before/after-class
+  // advice.
+  const windowStart = new Date(`${dayKey(now)}T00:00:00Z`);
+  const windowEnd = new Date(windowStart.getTime() + (s.bookAheadDays + 1) * 24 * 3600e3);
+  const myClasses = await prisma.booking.findMany({
+    where: {
+      userId: user.id,
+      status: "BOOKED",
+      session: { startsAt: { gte: windowStart, lt: windowEnd }, cancelled: false },
+    },
+    select: { session: { select: { startsAt: true, classType: { select: { name: true, duration: true } } } } },
+  });
+
   // Included monthly sessions left (the booking window can span two months).
   const months = Array.from(
     new Map(
@@ -104,6 +119,8 @@ export default async function SaunaPage({
         start: x.start.toISOString(),
         range: rangeLabel(x.start, x.end),
         minutes: x.minutes,
+        program: x.program,
+        host: x.host,
         privacy: x.privacy,
         spotsLeft: x.spotsLeft,
         mine: x.mine,
@@ -117,6 +134,7 @@ export default async function SaunaPage({
         blocked: b.blocked,
         people: b.people,
         privacy: b.privacy,
+        program: b.program ?? null,
       })),
     };
   });
@@ -183,8 +201,8 @@ export default async function SaunaPage({
         <h1 className="text-2xl font-bold">{s.name}</h1>
         <p className="mt-1 max-w-2xl text-sm text-ink-600">{s.description}</p>
         <p className="mt-1 text-xs text-ink-500">
-          {lengthsLabel(s)} sessions, any time during open hours · private, or open to
-          other members (up to {s.capacity} at once)
+          Choose a Sunlighten health program or just sauna ({lengthsLabel(s)}), any time during
+          open hours · private, or open to other members (up to {s.capacity} at once)
         </p>
       </div>
 
@@ -262,6 +280,7 @@ export default async function SaunaPage({
                       <div className="text-sm font-semibold">{dayLabelLong(b.startsAt)}</div>
                       <div className="text-xs text-ink-500">
                         {rangeLabel(b.startsAt, b.endsAt)}
+                        {programName(b.program) ? ` · ${programName(b.program)}` : ""}
                         {b.people > 1 ? ` · ${b.people} people` : ""}
                         {b.privacy === "OPEN" ? " · open session" : " · private"}
                       </div>
@@ -270,7 +289,7 @@ export default async function SaunaPage({
                       <span className="badge bg-green-100 text-green-700">Now</span>
                     ) : (
                       <span className="flex flex-col items-end gap-1">
-                        {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={s.lengths} />}
+                        {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={b.program ? [] : s.lengths} />}
                         <SaunaCancelButton
                           id={b.id}
                           late={late}
@@ -313,10 +332,21 @@ export default async function SaunaPage({
         cancelHours={s.cancelHours}
         initialSlot={searchParams.slot ?? null}
         initialMinutes={Number(searchParams.len) || null}
+        initialProgram={searchParams.prog ?? null}
+        programs={activePrograms(s.programs)}
+        classes={myClasses.map((b) => ({
+          start: b.session.startsAt.toISOString(),
+          end: new Date(b.session.startsAt.getTime() + b.session.classType.duration * 60000).toISOString(),
+          name: b.session.classType.name,
+        }))}
         rules={{ ...s, guidelines: "", description: "" }}
         nowIso={now.toISOString()}
         justPurchased={searchParams.status === "success"}
       />
+
+      <div className="mt-8">
+        <SaunaGuide />
+      </div>
     </div>
   );
 }

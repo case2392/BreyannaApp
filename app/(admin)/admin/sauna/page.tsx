@@ -1,3 +1,4 @@
+import { activePrograms, programName } from "@/lib/saunaPrograms";
 import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
@@ -120,6 +121,7 @@ export default async function AdminSaunaPage() {
           {rangeLabel(b.startsAt, b.endsAt)}
           <span className="block text-xs font-normal text-ink-500">
             {Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} min
+            {programName(b.program) ? ` · ${programName(b.program)}` : ""}
           </span>
         </span>
         <span className="min-w-0 flex-1">
@@ -162,7 +164,7 @@ export default async function AdminSaunaPage() {
             usesSession={b.creditsUsed > 0}
           />
           {b.status === "BOOKED" && !past && (
-            <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={s.lengths} staff />
+            <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={b.program ? [] : s.lengths} staff />
           )}
         </span>
       </li>
@@ -279,6 +281,7 @@ export default async function AdminSaunaPage() {
             <SaunaStaffBookForm
               maxPeople={s.maxPeople}
               lengths={s.lengths}
+              programs={activePrograms(s.programs).map((p) => ({ key: p.key, name: p.name, minutes: p.minutes }))}
               members={members.map((m) => ({
                 id: m.id,
                 name: `${m.firstName} ${m.lastName}`,
@@ -298,14 +301,16 @@ export default async function AdminSaunaPage() {
                   }),
                   hours: d.windows.map((w) => rangeLabel(w.start, w.end)).join(" · "),
                   options: Object.fromEntries(
-                    s.lengths.map((len) => [
+                    Array.from(
+                      new Set([...s.lengths, ...activePrograms(s.programs).map((p) => p.minutes)])
+                    ).map((len) => [
                       len,
                       [
                         ...d.sessions
                           .filter((x) => x.joinable)
                           .map((x) => ({
                             time: x.start.toISOString().slice(11, 16),
-                            label: `${clockLabel(x.start)} (open session, ${x.minutes} min, ${x.spotsLeft} left)`,
+                            label: `${clockLabel(x.start)} (open ${programName(x.program) ?? "session"}, ${x.minutes} min, ${x.spotsLeft} left)`,
                           })),
                         ...daySummary(d.day, s, d.busy, now, true, len).suggestions.map((x) => ({
                           time: x.toISOString().slice(11, 16),

@@ -12,6 +12,7 @@ import {
   staffCancelSauna,
 } from "@/app/actions/sauna";
 import { DAY_NAMES, MAX_WINDOWS, type SaunaSettings } from "@/lib/saunaShared";
+import { SAUNA_PROGRAMS } from "@/lib/saunaPrograms";
 
 function Submit({ label, pendingLabel = "Saving…" }: { label: string; pendingLabel?: string }) {
   const { pending } = useFormStatus();
@@ -116,6 +117,41 @@ export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
         </div>
       </div>
 
+      <fieldset className="rounded-xl border border-ink-200 p-3">
+        <legend className="px-1 text-sm font-semibold text-ink-800">Sunlighten health programs</legend>
+        <p className="mb-2 text-xs text-ink-500">
+          Members choose one when they book (or “Just sauna”). The program sets the session
+          length. Each uses one session.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {SAUNA_PROGRAMS.map((p) => {
+            const cur = settings.programs.find((x) => x.key === p.key);
+            return (
+              <div key={p.key} className="flex items-center justify-between gap-2 rounded-lg bg-ink-50 px-3 py-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name={`prog-${p.key}-on`} defaultChecked={cur?.enabled ?? true} />
+                  <span>
+                    {p.emoji} {p.name}
+                  </span>
+                </label>
+                <span className="flex items-center gap-1 text-sm text-ink-500">
+                  <input
+                    type="number"
+                    name={`prog-${p.key}-min`}
+                    min={10}
+                    max={180}
+                    defaultValue={cur?.minutes ?? p.minutes}
+                    className="input w-20 px-2 py-1"
+                    aria-label={`${p.name} minutes`}
+                  />
+                  min
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </fieldset>
+
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <div>
           <label className="label" htmlFor="sauna-lengths">
@@ -132,7 +168,7 @@ export function SaunaSettingsForm({ settings }: { settings: SaunaSettings }) {
             <span className="text-sm text-ink-500">min</span>
           </div>
           <p className="mt-1 text-xs text-ink-500">
-            Members choose one, e.g. “30, 45”. Each uses one session.
+            For “Just sauna” (no program), e.g. “30, 45”. Each uses one session.
           </p>
         </div>
         <Num
@@ -307,6 +343,7 @@ export function SaunaStaffBookForm({
   days,
   maxPeople,
   lengths,
+  programs,
 }: {
   members: {
     id: string;
@@ -318,9 +355,13 @@ export function SaunaStaffBookForm({
   days: AdminSlotDay[];
   maxPeople: number;
   lengths: number[];
+  programs: { key: string; name: string; minutes: number }[];
 }) {
   const ref = useRef<HTMLFormElement>(null);
-  const [minutes, setMinutes] = useState(lengths[0]);
+  const [program, setProgram] = useState("");
+  const [justMinutes, setMinutes] = useState(lengths[0]);
+  const prog = programs.find((p) => p.key === program);
+  const minutes = prog ? prog.minutes : justMinutes;
   const [day, setDay] = useState(
     days.find((d) => (d.options[lengths[0]] ?? []).length > 0)?.day ?? days[0]?.day
   );
@@ -375,7 +416,31 @@ export function SaunaStaffBookForm({
           </p>
         )}
       </div>
-      {lengths.length > 1 && (
+      {programs.length > 0 && (
+        <div>
+          <label className="label" htmlFor="sauna-book-program">
+            Session
+          </label>
+          <select
+            id="sauna-book-program"
+            name="program"
+            className="input"
+            value={program}
+            onChange={(e) => setProgram(e.target.value)}
+          >
+            <option value="">Just sauna (no program)</option>
+            {programs.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.name} — {p.minutes} min
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-ink-500">
+            Joining an open session? They&apos;ll share that session&apos;s program.
+          </p>
+        </div>
+      )}
+      {!prog && lengths.length > 1 && (
         <fieldset>
           <legend className="label">Length</legend>
           <div className="flex gap-2">
@@ -388,7 +453,7 @@ export function SaunaStaffBookForm({
                   type="radio"
                   name="minutes"
                   value={n}
-                  checked={minutes === n}
+                  checked={justMinutes === n}
                   onChange={() => setMinutes(n)}
                 />
                 {n} min

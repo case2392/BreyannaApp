@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser, isStaff } from "@/lib/auth";
 import { bookSauna, cancelSauna, rescheduleSauna, saveSaunaSettings } from "@/lib/sauna";
 import { signWaiver } from "@/lib/saunaWaiver";
+import { SAUNA_PROGRAMS } from "@/lib/saunaPrograms";
 import { DAY_NAMES, MAX_WINDOWS, normalizeSaunaSettings } from "@/lib/saunaShared";
 
 async function requireStaff() {
@@ -26,6 +27,7 @@ function refresh() {
 export async function bookMySauna(input: {
   startsAt: string;
   minutes?: number;
+  program?: string | null;
   people?: number;
   guestNames?: string;
   privacy?: "PRIVATE" | "OPEN";
@@ -61,6 +63,11 @@ export async function saveSaunaSettingsForm(_prev: unknown, formData: FormData) 
     name: formData.get("name"),
     description: formData.get("description"),
     lengths: String(formData.get("lengths") || ""),
+    programs: SAUNA_PROGRAMS.map((p) => ({
+      key: p.key,
+      enabled: formData.get(`prog-${p.key}-on`) === "on",
+      minutes: Number(formData.get(`prog-${p.key}-min`)) || p.minutes,
+    })),
     bufferMinutes: formData.get("bufferMinutes"),
     maxPeople: formData.get("maxPeople"),
     capacity: formData.get("capacity"),
@@ -102,6 +109,7 @@ export async function staffBookSauna(_prev: unknown, formData: FormData) {
     startsAt,
     people: Number(formData.get("people")) || 1,
     minutes: Number(formData.get("minutes")) || undefined,
+    program: String(formData.get("program") || "") || null,
     privacy: formData.get("privacy") === "OPEN" ? "OPEN" : "PRIVATE",
     guestNames: String(formData.get("guestNames") || ""),
     staff: true,

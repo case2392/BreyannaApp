@@ -8,6 +8,7 @@ import { studioNow, toStudioWallClock } from "./time";
 import { notifyStudio } from "./notify";
 import { sendEmail } from "./messaging";
 import { applySaunaIncludedDefaults } from "./saunaDefaults";
+import { activePrograms, programName } from "./saunaPrograms";
 import {
   type Busy,
   type Coverage,
@@ -156,7 +157,15 @@ async function busyBetween(from: Date, to: Date, userId?: string): Promise<Busy[
         startsAt: { lt: to },
         endsAt: { gt: new Date(from.getTime() - 3 * 60 * MIN) },
       },
-      select: { startsAt: true, endsAt: true, userId: true, people: true, privacy: true },
+      select: {
+        startsAt: true,
+        endsAt: true,
+        userId: true,
+        people: true,
+        privacy: true,
+        program: true,
+        user: { select: { firstName: true } },
+      },
     }),
     prisma.saunaBlock.findMany({
       where: { startsAt: { lt: to }, endsAt: { gt: from } },
@@ -170,6 +179,9 @@ async function busyBetween(from: Date, to: Date, userId?: string): Promise<Busy[
       mine: b.userId === userId,
       people: b.people,
       privacy: b.privacy,
+      program: b.program,
+      // Only open sessions show who's going (first name).
+      host: b.privacy === "OPEN" ? b.user.firstName : null,
     })),
     ...blocks.map((b) => ({ ...b, blocked: true })),
   ];
@@ -209,8 +221,11 @@ export type SaunaBookInput = {
   // "PRIVATE" (whole sauna) or "OPEN" (others can join). Joining someone's
   // open session is always "OPEN".
   privacy?: "PRIVATE" | "OPEN";
-  // Session length in minutes — one of the sauna's length choices.
+  // Session length in minutes — one of the sauna's length choices (ignored
+  // when a program is chosen: the program sets the length).
   minutes?: number;
+  // Sunlighten health program key ("DETOX", …), or none for just sauna.
+  program?: string | null;
   // Staff booking on a member's behalf: skips notice/daily limit, and with
   // comp=true doesn't use a session.
   staff?: boolean;
@@ -231,9 +246,11 @@ export async function bookSauna(
   const day = dayKey(start);
   let people = Math.min(s.maxPeople, Math.max(1, Math.round(input.people ?? 1)));
   const privacy: "PRIVATE" | "OPEN" = input.privacy === "OPEN" ? "OPEN" : "PRIVATE";
-  const wanted = Math.round(Number(input.minutes) || s.lengths[0]);
-  if (!s.lengths.includes(wanted))
-    return { ok: false, error: `Sessions are ${s.lengths.join(" or ")} minutes — please pick one.` };
+  const programs = activePrograms(s.programs);
+  const chosenProgram = input.program ? programs.find((p) => p.key === input.program) ?? null : null;
+  if (input.program && !chosenProgram)
+    return { ok: false, error: "That sauna program isn't available — please choose another." };
+  const wanted = chosenProgram ? chosenProgram.minutes : Math.round(Number(input.minutes) || s.lengths[0]);
 
   // Any start time inside open hours works, as long as it keeps clear of
   // other sessions (with the gap between) — or joins an open session that
@@ -258,6 +275,9 @@ export async function bookSauna(
       error: check.reason + (next ? ` The next open time that day is ${clockLabel(next)}.` : ""),
     };
   }
+  // A new session (not joining one) must be a program or a "just sauna" length.
+  if (!check.joining && !chosenProgram && !s.lengths.includes(wanted))
+    return { ok: false, error: `Sessions are ${s.lengths.join(" or ")} minutes — please pick one.` };
   if (check.joining && privacy !== "OPEN")
     return { ok: false, error: "That time is an open session — join it as an open session." };
   if (!input.staff) {
@@ -351,8 +371,10 @@ export async function bookSauna(
     membershipId = cover;
   }
 
-  // Joining an open session takes that session's length.
+  // Joining an open session takes that session's length and program.
   const minutes = check.minutes;
+  const program = check.joining ? check.program ?? null : chosenProgram?.key ?? null;
+  const progName = programName(program);
   const end = new Date(start.getTime() + minutes * MIN);
   try {
     const booking = await prisma.$transaction(
@@ -392,6 +414,7 @@ export async function bookSauna(
             endsAt: end,
             people,
             privacy,
+            program,
             guestNames: input.guestNames?.trim().slice(0, 200) || null,
             membershipId,
             packId,
@@ -410,7 +433,8 @@ export async function bookSauna(
       `Sauna booked: ${user.firstName} ${user.lastName}`,
       `${user.firstName} ${user.lastName} booked the sauna for ${when}` +
         (people > 1 ? ` (${people} people)` : "") +
-        ` · ${privacy === "OPEN" ? "open session" : "private"}` +
+        (progName ? ` · ${progName} program` : "") +
+        ` · ${privacy === "OPEN" ? (check.joining ? "joined an open session" : "open session") : "private"}` +
         (input.staff ? " — booked by staff." : ".")
     );
     if (user.email) {
@@ -418,6 +442,7 @@ export async function bookSauna(
         user.email,
         `Your sauna session — ${when}`,
         `Hi ${user.firstName},\n\nYou're booked for the ${s.name}:\n${when}` +
+          (progName ? `\nProgram: ${progName}` : "") +
           (people > 1 ? ` · ${people} people` : "") +
           (privacy === "OPEN"
             ? "\nOpen session — other members may join you."

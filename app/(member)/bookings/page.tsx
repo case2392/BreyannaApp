@@ -1,3 +1,4 @@
+import { programName } from "@/lib/saunaPrograms";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
@@ -151,6 +152,7 @@ export default async function BookingsPage() {
           </div>
           <div className="text-sm text-ink-500">
             {dayLabel(b.startsAt)} · {rangeLabel(b.startsAt, b.endsAt)}
+            {programName(b.program) ? ` · ${programName(b.program)}` : ""}
             {b.people > 1 ? ` · ${b.people} people` : ""}
             {b.privacy === "OPEN" ? " · open session" : " · private"}
           </div>
@@ -159,7 +161,7 @@ export default async function BookingsPage() {
           <span className="badge bg-green-100 text-green-700">Now</span>
         ) : (
           <span className="flex flex-col items-end gap-1">
-            {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={saunaSettings.lengths} />}
+            {!late && <SaunaRescheduleButton id={b.id} startIso={b.startsAt.toISOString()} minutes={Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60000)} lengths={b.program ? [] : saunaSettings.lengths} />}
             <SaunaCancelButton
               id={b.id}
               late={late}
