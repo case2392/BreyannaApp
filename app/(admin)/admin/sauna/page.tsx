@@ -1,4 +1,4 @@
-import { activePrograms, programName } from "@/lib/saunaPrograms";
+import { activePrograms, programByKey, programName } from "@/lib/saunaPrograms";
 import { SaunaRescheduleButton } from "@/components/SaunaRescheduleButton";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
@@ -300,25 +300,30 @@ export default async function AdminSaunaPage() {
                     timeZone: "UTC",
                   }),
                   hours: d.windows.map((w) => rangeLabel(w.start, w.end)).join(" · "),
-                  options: Object.fromEntries(
+                  times: Object.fromEntries(
                     Array.from(
                       new Set([...s.lengths, ...activePrograms(s.programs).map((p) => p.minutes)])
                     ).map((len) => [
                       len,
-                      [
-                        ...d.sessions
-                          .filter((x) => x.joinable)
-                          .map((x) => ({
-                            time: x.start.toISOString().slice(11, 16),
-                            label: `${clockLabel(x.start)} (open ${programName(x.program) ?? "session"}, ${x.minutes} min, ${x.spotsLeft} left)`,
-                          })),
-                        ...daySummary(d.day, s, d.busy, now, true, len).suggestions.map((x) => ({
-                          time: x.toISOString().slice(11, 16),
-                          label: clockLabel(x),
-                        })),
-                      ],
+                      daySummary(d.day, s, d.busy, now, true, len).suggestions.map((x) => ({
+                        time: x.toISOString().slice(11, 16),
+                        label: clockLabel(x),
+                      })),
                     ])
                   ),
+                  open: d.sessions
+                    .filter((x) => x.joinable)
+                    .map((x) => {
+                      const p = programByKey(x.program);
+                      return {
+                        time: x.start.toISOString().slice(11, 16),
+                        range: rangeLabel(x.start, x.end),
+                        minutes: x.minutes,
+                        program: p ? `${p.emoji} ${p.name}` : null,
+                        host: x.host,
+                        spotsLeft: x.spotsLeft,
+                      };
+                    }),
                 }))}
             />
           </section>

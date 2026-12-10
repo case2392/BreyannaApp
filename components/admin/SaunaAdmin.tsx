@@ -333,9 +333,17 @@ export type AdminSlotDay = {
   day: string;
   label: string;
   hours: string; // "6:00 – 9:00 AM · 4:00 – 8:00 PM"
-  // Suggested start times ("HH:MM") and open sessions to join, for each
-  // session length.
-  options: Record<number, { time: string; label: string }[]>;
+  // Start times ("HH:MM") a new session fits, for each session length.
+  times: Record<number, { time: string; label: string }[]>;
+  // Open sessions a member can be added to.
+  open: {
+    time: string;
+    range: string;
+    minutes: number;
+    program: string | null; // "💧 Detoxification"
+    host: string | null;
+    spotsLeft: number;
+  }[];
 };
 
 export function SaunaStaffBookForm({
@@ -363,9 +371,13 @@ export function SaunaStaffBookForm({
   const prog = programs.find((p) => p.key === program);
   const minutes = prog ? prog.minutes : justMinutes;
   const [day, setDay] = useState(
-    days.find((d) => (d.options[lengths[0]] ?? []).length > 0)?.day ?? days[0]?.day
+    days.find((d) => (d.times[lengths[0]] ?? []).length > 0 || d.open.length > 0)?.day ?? days[0]?.day
   );
   const [time, setTime] = useState("");
+  // Joining an open session (its start time), or booking a new one.
+  const [joinAt, setJoinAt] = useState<string | null>(null);
+  const [privacy, setPrivacy] = useState<"PRIVATE" | "OPEN">("PRIVATE");
+  const [showAll, setShowAll] = useState(false);
   const [memberId, setMemberId] = useState("");
   const [state, action] = useFormState(
     async (prev: unknown, fd: FormData) => {
@@ -373,17 +385,30 @@ export function SaunaStaffBookForm({
       if ("ok" in res && res.ok) {
         ref.current?.reset();
         setMemberId("");
+        setTime("");
+        setJoinAt(null);
       }
       return res;
     },
     {} as { ok?: boolean; error?: string }
   );
   const current = days.find((d) => d.day === day);
-  const options = current?.options[minutes] ?? [];
+  const times = current?.times[minutes] ?? [];
+  const joined = joinAt ? current?.open.find((o) => o.time === joinAt) ?? null : null;
   const m = members.find((x) => x.id === memberId);
+  const pick = (t: string) => {
+    setTime(t);
+    setJoinAt(null);
+  };
+  const chip = (on: boolean) =>
+    `rounded-lg border px-2 py-1.5 text-sm font-semibold transition ${
+      on
+        ? "border-brand-600 bg-brand-600 text-white"
+        : "border-ink-200 bg-white text-ink-800 hover:border-brand-400 hover:bg-brand-50"
+    }`;
 
   return (
-    <form ref={ref} action={action} className="space-y-3">
+    <form ref={ref} action={action} className="space-y-4">
       <div>
         <label className="label" htmlFor="sauna-book-member">
           Member
@@ -416,118 +441,193 @@ export function SaunaStaffBookForm({
           </p>
         )}
       </div>
-      {programs.length > 0 && (
-        <div>
-          <label className="label" htmlFor="sauna-book-program">
-            Session
-          </label>
-          <select
-            id="sauna-book-program"
-            name="program"
-            className="input"
-            value={program}
-            onChange={(e) => setProgram(e.target.value)}
-          >
-            <option value="">Just sauna (no program)</option>
-            {programs.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.name} — {p.minutes} min
-              </option>
-            ))}
-          </select>
-          <p className="mt-1 text-xs text-ink-500">
-            Joining an open session? They&apos;ll share that session&apos;s program.
-          </p>
-        </div>
-      )}
-      {!prog && lengths.length > 1 && (
-        <fieldset>
-          <legend className="label">Length</legend>
-          <div className="flex gap-2">
+
+      <div>
+        <label className="label" htmlFor="sauna-book-day">
+          Day
+        </label>
+        <select
+          id="sauna-book-day"
+          className="input"
+          value={day}
+          onChange={(e) => {
+            setDay(e.target.value);
+            setTime("");
+            setJoinAt(null);
+            setShowAll(false);
+          }}
+        >
+          {days.map((d) => (
+            <option key={d.day} value={d.day}>
+              {d.label}
+              {d.open.length > 0 ? ` · ${d.open.length} open session${d.open.length === 1 ? "" : "s"}` : ""}
+            </option>
+          ))}
+        </select>
+        {current && (
+          <p className="mt-1 text-xs text-ink-500">Sauna hours: {current.hours || "closed this day"}</p>
+        )}
+      </div>
+
+      {/* New session */}
+      <div className="rounded-xl border border-ink-200 p-3">
+        <p className="text-sm font-semibold text-ink-900">Book a new session</p>
+        {programs.length > 0 && (
+          <div className="mt-2">
+            <label className="label" htmlFor="sauna-book-program">
+              Health program
+            </label>
+            <select
+              id="sauna-book-program"
+              className="input"
+              value={program}
+              onChange={(e) => {
+                setProgram(e.target.value);
+                setTime("");
+                setJoinAt(null);
+              }}
+            >
+              <option value="">Just sauna (no program)</option>
+              {programs.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.name} — {p.minutes} min
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {!prog && lengths.length > 1 && (
+          <div className="mt-2 flex gap-2" role="radiogroup" aria-label="Length">
             {lengths.map((n) => (
-              <label
+              <button
                 key={n}
-                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-ink-200 px-3 py-1.5 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50"
+                type="button"
+                role="radio"
+                aria-checked={justMinutes === n}
+                onClick={() => {
+                  setMinutes(n);
+                  setTime("");
+                  setJoinAt(null);
+                }}
+                className={chip(justMinutes === n)}
               >
-                <input
-                  type="radio"
-                  name="minutes"
-                  value={n}
-                  checked={justMinutes === n}
-                  onChange={() => setMinutes(n)}
-                />
                 {n} min
-              </label>
+              </button>
             ))}
           </div>
-        </fieldset>
-      )}
-      {lengths.length === 1 && <input type="hidden" name="minutes" value={lengths[0]} />}
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="label" htmlFor="sauna-book-day">
-            Day
-          </label>
-          <select
-            id="sauna-book-day"
-            className="input"
-            value={day}
-            onChange={(e) => {
-              setDay(e.target.value);
-              setTime("");
-            }}
-          >
-            {days.map((d) => (
-              <option key={d.day} value={d.day}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="label" htmlFor="sauna-book-time">
-            Start time
+        )}
+
+        <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-500">
+          Available start times · {minutes} min
+        </p>
+        {times.length === 0 ? (
+          <p className="mt-1 text-sm text-ink-500">No times left for a {minutes}-minute session this day.</p>
+        ) : (
+          <>
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+              {(showAll ? times : times.slice(0, 12)).map((o) => (
+                <button
+                  key={o.time}
+                  type="button"
+                  aria-pressed={!joinAt && time === o.time}
+                  onClick={() => pick(o.time)}
+                  className={`${chip(!joinAt && time === o.time)} whitespace-nowrap px-1 text-xs`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {times.length > 12 && (
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                className="mt-1.5 text-xs font-medium text-brand-600 hover:underline"
+              >
+                {showAll ? "Show fewer" : `Show all ${times.length} times`}
+              </button>
+            )}
+          </>
+        )}
+        <div className="mt-2 flex items-center gap-2 text-sm">
+          <label htmlFor="sauna-book-time" className="text-xs text-ink-500">
+            Or type a time:
           </label>
           <input
             id="sauna-book-time"
             type="time"
             step={60}
-            list={`sauna-times-${day}`}
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            className="input"
-            required
+            value={joinAt ? "" : time}
+            onChange={(e) => pick(e.target.value)}
+            className="input w-32 px-2 py-1"
           />
-          <datalist id={`sauna-times-${day}`}>
-            {options.map((o) => (
-              <option key={o.time} value={o.time} label={o.label} />
+        </div>
+        <div className="mt-3">
+          <span className="label">Private or open?</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(["PRIVATE", "OPEN"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={privacy === v}
+                onClick={() => setPrivacy(v)}
+                className={chip(privacy === v && !joinAt)}
+              >
+                {v === "PRIVATE" ? "🔒 Private" : "🤝 Open to others"}
+              </button>
             ))}
-          </datalist>
-          <input type="hidden" name="startsAt" value={day && time ? `${day}T${time}:00.000Z` : ""} />
+          </div>
         </div>
       </div>
-      {current && (
-        <p className="-mt-1 text-xs text-ink-500">
-          Open {current.hours || "— closed this day"}.
-          {options.length > 0 && (
-            <>
-              {" "}Free starts:{" "}
-              {options.slice(0, 8).map((o, i) => (
-                <button
+
+      {/* Open sessions */}
+      <div className="rounded-xl border border-clay-300 bg-clay-100/40 p-3">
+        <p className="text-sm font-semibold text-ink-900">🤝 Or add them to an open session</p>
+        {!current || current.open.length === 0 ? (
+          <p className="mt-1 text-sm text-ink-500">No open sessions with room this day.</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {current.open.map((o) => {
+              const on = joinAt === o.time;
+              return (
+                <li
                   key={o.time}
-                  type="button"
-                  onClick={() => setTime(o.time)}
-                  className="font-medium text-brand-700 underline-offset-2 hover:underline"
+                  className={`flex items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 ${
+                    on ? "border-brand-500 ring-1 ring-brand-500" : "border-ink-200"
+                  }`}
                 >
-                  {i > 0 ? ", " : ""}
-                  {o.label}
-                </button>
-              ))}
-              {options.length > 8 ? "…" : ""}
-            </>
-          )}
-        </p>
-      )}
+                  <span className="min-w-0 text-sm">
+                    <span className="block font-semibold">{o.range}</span>
+                    <span className="block text-xs text-ink-700">
+                      {o.program ?? "🧖‍♀️ Just sauna"} · {o.minutes} min
+                    </span>
+                    <span className="block text-xs text-ink-500">
+                      {o.host ? `With ${o.host} · ` : ""}
+                      {o.spotsLeft} spot{o.spotsLeft === 1 ? "" : "s"} left
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setJoinAt(on ? null : o.time);
+                      setTime(on ? "" : o.time);
+                    }}
+                    className={on ? "btn-primary shrink-0 text-xs" : "btn-secondary shrink-0 text-xs"}
+                  >
+                    {on ? "✓ Selected" : "Add to this"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      {/* What gets booked */}
+      <input type="hidden" name="startsAt" value={day && time ? `${day}T${time}:00.000Z` : ""} />
+      <input type="hidden" name="privacy" value={joinAt ? "OPEN" : privacy} />
+      <input type="hidden" name="program" value={joinAt ? "" : program} />
+      <input type="hidden" name="minutes" value={joinAt ? joined?.minutes ?? minutes : minutes} />
+
       {maxPeople > 1 && (
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -550,23 +650,25 @@ export function SaunaStaffBookForm({
           </div>
         </div>
       )}
-      <div>
-        <label className="label" htmlFor="sauna-book-privacy">
-          Session
-        </label>
-        <select id="sauna-book-privacy" name="privacy" className="input">
-          <option value="PRIVATE">Private — no one else can book this time</option>
-          <option value="OPEN">Open — other members can join</option>
-        </select>
-        <p className="mt-1 text-xs text-ink-500">
-          Times marked “open session” already have someone in an open session — choose Open to
-          add them to it.
-        </p>
-      </div>
       <label className="flex items-center gap-2 text-sm text-ink-700">
         <input type="checkbox" name="comp" />
         Complimentary (doesn&apos;t use a session)
       </label>
+
+      {time && current && (
+        <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-ink-800" role="status">
+          <b>Booking:</b> {current.label} at{" "}
+          {new Date(`${day}T${time}:00Z`).toLocaleTimeString("en-US", {
+            hour: "numeric",
+            minute: "2-digit",
+            timeZone: "UTC",
+          })}{" "}
+          ·{" "}
+          {joined
+            ? `joining the open ${joined.program ?? "session"}${joined.host ? ` with ${joined.host}` : ""}`
+            : `${prog ? prog.name : "Just sauna"}, ${minutes} min · ${privacy === "OPEN" ? "open" : "private"}`}
+        </p>
+      )}
       {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
       {state?.ok && <p className="text-sm text-green-700">Booked ✓ — they&apos;ve been emailed.</p>}
       <Submit label="Book sauna" pendingLabel="Booking…" />

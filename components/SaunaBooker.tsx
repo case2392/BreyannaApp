@@ -514,43 +514,6 @@ export function SaunaBooker({
             {prog ? ` · ${prog.name} is ${prog.minutes} minutes` : kind === "JUST" && lengths.length === 1 ? ` · ${lengths[0]}-minute sessions` : ""}
           </p>
 
-          {current.sessions.some((x) => x.joinable) && (
-            <div>
-              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">
-                🤝 Join an open session
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {current.sessions
-                  .filter((x) => x.joinable)
-                  .map((x) => (
-                    <button
-                      key={x.start}
-                      type="button"
-                      onClick={() => choose(x.start)}
-                      aria-pressed={slot === x.start}
-                      className={`rounded-xl border px-3 py-2 text-left text-sm font-semibold transition ${
-                        slot === x.start
-                          ? "border-brand-600 bg-brand-600 text-white"
-                          : "border-clay-300 bg-clay-100/60 text-ink-800 hover:border-brand-400"
-                      }`}
-                    >
-                      {x.range}
-                      <span className={`block text-[11px] font-medium ${slot === x.start ? "text-white/90" : "text-ink-700"}`}>
-                        {programByKey(x.program)
-                          ? `${programByKey(x.program)!.emoji} ${programByKey(x.program)!.name}`
-                          : "🧖‍♀️ Just sauna"}{" "}
-                        · {x.minutes} min
-                      </span>
-                      <span className={`block text-[11px] font-medium ${slot === x.start ? "text-white/90" : "text-ink-600"}`}>
-                        {x.host ? `With ${x.host} · ` : ""}
-                        {x.spotsLeft} spot{x.spotsLeft === 1 ? "" : "s"} left
-                      </span>
-                    </button>
-                  ))}
-              </div>
-            </div>
-          )}
-
           {!kind ? (
             <p className="rounded-xl bg-ink-50 px-4 py-3 text-sm text-ink-600">
               ☝️ Choose your session type above to see start times for a new session.
@@ -645,6 +608,46 @@ export function SaunaBooker({
             </p>
           </div>
           </>
+          )}
+
+          {current.sessions.some((x) => x.joinable) && (
+            <div className="rounded-xl border border-clay-300 bg-clay-100/40 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+                🤝 Or join an open session
+              </p>
+              <p className="mb-1.5 text-xs text-ink-500">
+                Another member booked these as open — join them and do their program together.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {current.sessions
+                  .filter((x) => x.joinable)
+                  .map((x) => (
+                    <button
+                      key={x.start}
+                      type="button"
+                      onClick={() => choose(x.start)}
+                      aria-pressed={slot === x.start}
+                      className={`rounded-xl border px-3 py-2 text-left text-sm font-semibold transition ${
+                        slot === x.start
+                          ? "border-brand-600 bg-brand-600 text-white"
+                          : "border-clay-300 bg-white text-ink-800 hover:border-brand-400"
+                      }`}
+                    >
+                      {x.range}
+                      <span className={`block text-[11px] font-medium ${slot === x.start ? "text-white/90" : "text-ink-700"}`}>
+                        {programByKey(x.program)
+                          ? `${programByKey(x.program)!.emoji} ${programByKey(x.program)!.name}`
+                          : "🧖‍♀️ Just sauna"}{" "}
+                        · {x.minutes} min
+                      </span>
+                      <span className={`block text-[11px] font-medium ${slot === x.start ? "text-white/90" : "text-ink-600"}`}>
+                        {x.host ? `With ${x.host} · ` : ""}
+                        {x.spotsLeft} spot{x.spotsLeft === 1 ? "" : "s"} left
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            </div>
           )}
 
           {current.sessions.some((x) => !x.joinable) && (
