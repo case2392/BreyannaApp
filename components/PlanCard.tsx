@@ -91,11 +91,14 @@ export function PlanCard({
   action,
   size = "compact",
   now,
+  saleNote,
 }: {
   plan: PlanCardPlan;
   action: ReactNode;
   size?: "compact" | "large";
   now?: Date;
+  // Replaces the "locked in" / "first N months" line (e.g. gift cards).
+  saleNote?: string;
 }) {
   const sale = activeSale(plan, now);
   const unlimited = plan.kind === "UNLIMITED";
@@ -140,7 +143,9 @@ export function PlanCard({
         />
         {sale && unlimited && (
           <p className="mt-1 text-xs font-medium text-brand-700">
-            {plan.saleLockedIn
+            {saleNote
+              ? saleNote
+              : plan.saleLockedIn
               ? "Sale price locked in every month"
               : `${
                   plan.saleMonths > 1 ? `First ${plan.saleMonths} months` : "First month"

@@ -68,9 +68,15 @@ export function GiftRedeemForm({
         </h2>
         {done.percentOff ? (
           <p className="mt-3 leading-relaxed text-ink-700">
-            Your <b>{done.percentOff}% off</b> is ready to use — it&apos;s already taken off the
-            prices below. Pick what fits you and sign up right here. We can&apos;t wait to meet
-            you!
+            Your <b>{done.percentOff}% off</b> is ready to use — we&apos;ve already taken it off
+            the prices below
+            {discountMonths === 0 ? (
+              <>
+                , and on a monthly membership <b>it&apos;s yours to keep for as long as you&apos;re a
+                member</b>
+              </>
+            ) : null}
+            . Thank you for shopping local and choosing Dwell — we can&apos;t wait to meet you!
           </p>
         ) : (
           <p className="mt-3 leading-relaxed text-ink-700">
@@ -287,15 +293,32 @@ function QrPlans({
             : "Pick what fits you and sign up right here — we'll still reach out about your gift."}
         </p>
         {anyGift && (
-          <div className="mx-auto mt-3 max-w-md rounded-2xl bg-brand-50 px-4 py-3 text-sm text-ink-800">
-            <p className="font-semibold">🎁 Your gift card: {percentOff}% off</p>
-            <p className="mt-0.5 text-xs text-ink-600">
-              Already applied below
-              {discountMonths === 0
-                ? " — on memberships it stays every month."
-                : ` — on monthly memberships it applies to your first ${discountMonths === 1 ? "month" : `${discountMonths} months`}.`}
-              {saleBeatsGift ? " Where our sale price is even lower, you get the sale price instead." : ""}
-            </p>
+          <div className="mx-auto mt-3 max-w-md rounded-2xl bg-brand-50 px-5 py-4 text-left text-sm text-ink-800">
+            {discountMonths === 0 ? (
+              <>
+                <p className="text-base font-semibold">🎁 Your {percentOff}% off — and it&apos;s yours to keep</p>
+                <p className="mt-1.5 leading-relaxed text-ink-700">
+                  Your discount is already applied below. Choose a monthly membership and{" "}
+                  <b>this price is locked in for as long as you&apos;re a member — it will never go up.</b>{" "}
+                  That&apos;s our way of saying thank you for supporting a local, Christ-centered
+                  studio. We&apos;re so grateful you&apos;re here! 🤍
+                </p>
+                <p className="mt-2 text-xs text-ink-500">
+                  Your locked-in price stays with you as long as your membership is active. If you
+                  ever cancel and decide to come back, memberships return to our regular price.
+                  {saleBeatsGift ? " If a sale price is even lower right now, you'll see that instead." : ""}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold">🎁 Your gift card: {percentOff}% off</p>
+                <p className="mt-0.5 text-xs text-ink-600">
+                  Already applied below — on monthly memberships it applies to your first{" "}
+                  {discountMonths === 1 ? "month" : `${discountMonths} months`}.
+                  {saleBeatsGift ? " Where our sale price is even lower, you get the sale price instead." : ""}
+                </p>
+              </>
+            )}
           </div>
         )}
         {sale && !anyGift && (
@@ -315,14 +338,24 @@ function QrPlans({
             const monthly = c.kind === "UNLIMITED";
             const fmt = (n: number) => `$${Number.isInteger(n / 100) ? n / 100 : (n / 100).toFixed(2)}`;
             return (
-              <p className="text-sm font-medium text-brand-700">
-                🎁 With your {percentOff}% off: {fmt(c.salePriceCents)}
-                {monthly
-                  ? discountMonths === 0
-                    ? "/month"
-                    : ` for your first ${discountMonths === 1 ? "month" : `${discountMonths} months`}, then ${fmt(c.priceCents)}/month`
-                  : ""}
-              </p>
+              <div className="mt-1">
+                <p className="text-sm font-semibold text-brand-700">
+                  🎁 With your {percentOff}% off: {fmt(c.salePriceCents)}
+                  {monthly
+                    ? discountMonths === 0
+                      ? "/month"
+                      : ` for your first ${discountMonths === 1 ? "month" : `${discountMonths} months`}, then ${fmt(c.priceCents)}/month`
+                    : ""}
+                  {monthly ? <span className="ml-1.5 font-normal text-ink-500 line-through">{fmt(c.priceCents)}</span> : null}
+                </p>
+                {monthly && discountMonths === 0 && (
+                  <p className="mt-1 text-sm text-ink-700">
+                    🔒 Locked in for as long as you&apos;re a member — you&apos;ll save{" "}
+                    <b>{fmt((c.priceCents - c.salePriceCents) * 12)}</b> every year, and your price
+                    will never increase. Thank you for being part of Dwell! 🤍
+                  </p>
+                )}
+              </div>
             );
           })()}
           {login !== null ? (
@@ -392,6 +425,11 @@ function QrPlans({
                   key={p.id}
                   plan={p.giftApplied ? { ...p, badge: `🎁 Your ${percentOff}% off` } : p}
                   now={now}
+                  saleNote={
+                    p.giftApplied && discountMonths === 0
+                      ? "🔒 Your price for as long as you're a member — it never goes up"
+                      : undefined
+                  }
                   action={
                     <button
                       type="button"

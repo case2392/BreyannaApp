@@ -325,11 +325,11 @@ export function QrDiscountMonthsSetting({ value }: { value: number }) {
           });
         }}
       >
-        <option value={1}>the first month</option>
+        <option value={0}>as long as they stay a member (locked in)</option>
+        <option value={1}>the first month only</option>
         <option value={3}>the first 3 months</option>
         <option value={6}>the first 6 months</option>
         <option value={12}>the first 12 months</option>
-        <option value={0}>every month (locked in)</option>
       </select>
       {pending ? <span className="text-xs text-ink-500">Saving…</span> : saved ? <span className="text-xs text-green-700">Saved ✓</span> : null}
     </div>

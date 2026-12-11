@@ -115,13 +115,23 @@ export default async function MembershipsPage({
           <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-ink-500">
             🎁 Your gift card: {giftCard.pct}% off
           </h2>
-          <p className="mb-3 text-xs text-ink-500 sm:text-sm">
-            Already taken off the prices below
-            {giftMonths === 0
-              ? " (memberships keep it every month)"
-              : ` (monthly memberships: your first ${giftMonths === 1 ? "month" : `${giftMonths} months`})`}
-            . Where a sale price is even lower, you get the sale price. One use.
-          </p>
+          {giftMonths === 0 ? (
+            <p className="mb-3 text-xs text-ink-600 sm:text-sm">
+              Already taken off the prices below. Choose a monthly membership and{" "}
+              <b>this price is locked in for as long as you&apos;re a member — it will never go up.</b>{" "}
+              Thank you so much for supporting Dwell — we&apos;re grateful you&apos;re here! 🤍{" "}
+              <span className="text-ink-500">
+                (If you ever cancel and come back later, memberships return to our regular price.
+                Where a sale price is even lower, you&apos;ll get the sale price.)
+              </span>
+            </p>
+          ) : (
+            <p className="mb-3 text-xs text-ink-500 sm:text-sm">
+              Already taken off the prices below (monthly memberships: your first{" "}
+              {giftMonths === 1 ? "month" : `${giftMonths} months`}). Where a sale price is even
+              lower, you get the sale price. One use.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3 pt-1 sm:gap-4 lg:grid-cols-3">
             {regularPlans
               .filter((p) => ["UNLIMITED", "PACK"].includes(p.kind))
@@ -132,6 +142,11 @@ export default async function MembershipsPage({
                   <PlanCard
                     plan={{ ...p, badge: `🎁 Your ${giftCard.pct}% off` }}
                     now={now}
+                    saleNote={
+                      giftMonths === 0
+                        ? "🔒 Your price for as long as you're a member — it never goes up"
+                        : undefined
+                    }
                     action={<BuyButton planId={p.id} giftId={giftCard.id} label="Buy with my gift" />}
                   />
                 </div>

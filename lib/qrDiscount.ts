@@ -5,24 +5,25 @@
 import { prisma } from "./db";
 import { giftPercentOff } from "./giftTypes";
 
-const MONTHS_KEY = "qrDiscountMonths";
+const MONTHS_KEY = "qrDiscountMonthsV2";
 // How long the claim stays good for a purchase.
 const VALID_DAYS = 60;
 
 // How many months a monthly membership keeps the card's discount
-// (1 = first month only; 0 = every month). Set in CRM → QR Code Gifts.
+// (0 = every month for as long as they stay a member — the studio's rule;
+// 1/3/6/12 = first months only). Set in CRM → QR Code Gifts.
 export async function qrDiscountMonths(): Promise<number> {
   try {
     const row = await prisma.appSetting.findUnique({ where: { key: MONTHS_KEY } });
-    const n = row ? Number(row.value) : 1;
-    return [0, 1, 3, 6, 12].includes(n) ? n : 1;
+    const n = row ? Number(row.value) : 0;
+    return [0, 1, 3, 6, 12].includes(n) ? n : 0;
   } catch {
-    return 1;
+    return 0;
   }
 }
 
 export async function setQrDiscountMonths(n: number) {
-  const v = String([0, 1, 3, 6, 12].includes(n) ? n : 1);
+  const v = String([0, 1, 3, 6, 12].includes(n) ? n : 0);
   await prisma.appSetting.upsert({ where: { key: MONTHS_KEY }, create: { key: MONTHS_KEY, value: v }, update: { value: v } });
 }
 
