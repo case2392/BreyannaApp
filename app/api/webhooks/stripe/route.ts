@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { prisma } from "@/lib/db";
 import { stripe, STRIPE_WEBHOOK_SECRET } from "@/lib/stripe";
 import { markOfferUsed } from "@/lib/offers";
+import { markGiftDiscountUsed } from "@/lib/qrDiscount";
 import { grantMembership } from "@/lib/membership";
 import { fulfillEventOrder } from "@/app/actions/events";
 import { fulfillClassGift } from "@/app/actions/gift";
@@ -214,6 +215,7 @@ export async function POST(request: Request) {
               checkoutSessionId: session.id,
             });
             await markOfferUsed(session.metadata?.offerId, granted?.id);
+            await markGiftDiscountUsed(session.metadata?.giftCodeId);
           }
         }
         break;

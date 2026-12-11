@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormState, useFormStatus } from "react-dom";
+import { saveQrDiscountMonths } from "@/app/actions/qrgifts";
 import {
   addGiftCodes,
   generateGiftCodes,
@@ -294,6 +295,43 @@ export function GiftRecipientActions({
         Done
       </label>
       {error && <p className="text-xs text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+// How long a "% off membership" card discounts a monthly membership.
+export function QrDiscountMonthsSetting({ value }: { value: number }) {
+  const [v, setV] = useState(value);
+  const [saved, setSaved] = useState(false);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <label htmlFor="qr-disc-months" className="text-ink-700">
+        “% off membership” cards apply to monthly memberships for
+      </label>
+      <select
+        id="qr-disc-months"
+        className="input w-auto px-2 py-1.5"
+        value={v}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          setV(n);
+          setSaved(false);
+          start(async () => {
+            await saveQrDiscountMonths(n);
+            setSaved(true);
+            router.refresh();
+          });
+        }}
+      >
+        <option value={1}>the first month</option>
+        <option value={3}>the first 3 months</option>
+        <option value={6}>the first 6 months</option>
+        <option value={12}>the first 12 months</option>
+        <option value={0}>every month (locked in)</option>
+      </select>
+      {pending ? <span className="text-xs text-ink-500">Saving…</span> : saved ? <span className="text-xs text-green-700">Saved ✓</span> : null}
     </div>
   );
 }

@@ -19,9 +19,12 @@ export function BuyButton({
   className = "btn-primary w-full",
   onGranted,
   offerId,
+  giftId,
 }: {
   planId: string;
   offerId?: string;
+  // A "% off membership" gift card to apply.
+  giftId?: string;
   returnTo?: string;
   label?: string;
   className?: string;
@@ -34,7 +37,7 @@ export function BuyButton({
   function buy() {
     setError(null);
     startTransition(async () => {
-      const res = await startCheckout(planId, returnTo, offerId);
+      const res = await startCheckout(planId, returnTo, offerId, giftId);
       if (!res.ok) {
         setError(res.error ?? "Something went wrong.");
         return;

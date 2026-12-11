@@ -9,10 +9,11 @@ import { stripe } from "./stripe";
 async function saleCoupon(
   amountOffCents: number,
   duration: "once" | "forever" | "repeating",
-  months = 1
+  months = 1,
+  kind: "sale" | "gift" = "sale"
 ): Promise<string | null> {
   if (!stripe || amountOffCents <= 0) return null;
-  const id = `dwell-sale-${amountOffCents}-${
+  const id = `dwell-${kind}-${amountOffCents}-${
     duration === "repeating" ? `${months}mo` : duration
   }`;
   try {
@@ -28,7 +29,7 @@ async function saleCoupon(
       currency: "usd",
       duration,
       ...(duration === "repeating" ? { duration_in_months: months } : {}),
-      name: "Sale price",
+      name: kind === "gift" ? "Gift card discount" : "Sale price",
     });
     return c.id;
   } catch {
@@ -54,6 +55,8 @@ export async function salePricing(opts: {
   subscription?: boolean;
   lockedIn?: boolean;
   months?: number;
+  // "gift": a gift-card discount (named that way on the payment page).
+  kind?: "sale" | "gift";
 }): Promise<
   | {
       ok: true;
@@ -77,7 +80,8 @@ export async function salePricing(opts: {
       : months > 1
       ? "repeating"
       : "once",
-    months
+    months,
+    opts.kind ?? "sale"
   );
   if (coupon)
     return {

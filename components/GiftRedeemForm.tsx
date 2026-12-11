@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { redeemGiftCode, qrPrepareCheckout } from "@/app/actions/qrgifts";
+import { redeemGiftCode, qrPrepareCheckout, qrAskQuestion } from "@/app/actions/qrgifts";
+import { withGiftPrice } from "@/lib/giftTypes";
 import { startCheckout } from "@/app/actions/checkout";
 import { activeSocialLinks } from "@/lib/social";
 import { PlanCard, groupPlans, soonestSaleEnd, type PlanCardPlan } from "@/components/PlanCard";
@@ -13,12 +14,15 @@ export function GiftRedeemForm({
   plans,
   now,
   loggedIn,
+  discountMonths,
 }: {
   token: string;
   // Memberships, class packs and sauna bundles they can buy right away.
   plans: PlanCardPlan[];
   now: Date;
   loggedIn: boolean;
+  // "% off membership" cards: months a monthly membership keeps it (0 = always).
+  discountMonths: number;
 }) {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -26,7 +30,11 @@ export function GiftRedeemForm({
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ gift: string | null; claimId: string } | null>(null);
+  const [done, setDone] = useState<{
+    gift: string | null;
+    claimId: string;
+    percentOff: number | null;
+  } | null>(null);
   const [pending, start] = useTransition();
 
   function submit(e: React.FormEvent) {
@@ -44,7 +52,7 @@ export function GiftRedeemForm({
         setError(res.error);
         return;
       }
-      setDone({ gift: res.gift, claimId: res.claimId });
+      setDone({ gift: res.gift, claimId: res.claimId, percentOff: res.percentOff });
     });
   }
 
@@ -58,11 +66,19 @@ export function GiftRedeemForm({
         <h2 className="mt-3 text-2xl font-semibold">
           Thank you, {firstName.trim()}!
         </h2>
-        <p className="mt-3 leading-relaxed text-ink-700">
-          We&apos;ve received your information and will be in touch soon to help
-          you redeem your <b>{done.gift ?? "gift"}</b>. We can&apos;t wait to
-          meet you!
-        </p>
+        {done.percentOff ? (
+          <p className="mt-3 leading-relaxed text-ink-700">
+            Your <b>{done.percentOff}% off</b> is ready to use — it&apos;s already taken off the
+            prices below. Pick what fits you and sign up right here. We can&apos;t wait to meet
+            you!
+          </p>
+        ) : (
+          <p className="mt-3 leading-relaxed text-ink-700">
+            We&apos;ve received your information and will be in touch soon to help
+            you redeem your <b>{done.gift ?? "gift"}</b>. We can&apos;t wait to
+            meet you!
+          </p>
+        )}
         <div className="mt-6 flex flex-col items-center gap-2 text-sm">
           {plans.length > 0 && (
             <a href="#qr-plans" className="btn-primary px-6">
@@ -93,7 +109,16 @@ export function GiftRedeemForm({
           </div>
         </div>
       </div>
-      <QrPlans token={token} claimId={done.claimId} plans={plans} now={now} loggedIn={loggedIn} />
+      <QrPlans
+        token={token}
+        claimId={done.claimId}
+        plans={plans}
+        now={now}
+        loggedIn={loggedIn}
+        percentOff={done.percentOff}
+        discountMonths={discountMonths}
+      />
+      <QrQuestions token={token} claimId={done.claimId} plans={plans} />
       </>
     );
   }
@@ -200,12 +225,16 @@ function QrPlans({
   plans,
   now,
   loggedIn,
+  percentOff,
+  discountMonths,
 }: {
   token: string;
   claimId: string;
   plans: PlanCardPlan[];
   now: Date;
   loggedIn: boolean;
+  percentOff: number | null;
+  discountMonths: number;
 }) {
   const [chosen, setChosen] = useState<PlanCardPlan | null>(null);
   const [password, setPassword] = useState("");
@@ -215,6 +244,12 @@ function QrPlans({
   const [pending, start] = useTransition();
   if (plans.length === 0) return null;
   const sale = soonestSaleEnd(plans, now);
+  // Their card's % off, shown in each price (or the sale, if it's lower).
+  const priced = percentOff
+    ? plans.map((p) => withGiftPrice(p, percentOff, discountMonths, now))
+    : plans.map((p) => ({ ...p, giftApplied: false }));
+  const anyGift = priced.some((p) => p.giftApplied);
+  const saleBeatsGift = percentOff ? priced.some((p) => !p.giftApplied && soonestSaleEnd([p], now)) : false;
 
   function pick(p: PlanCardPlan) {
     setChosen(p);
@@ -234,7 +269,7 @@ function QrPlans({
         return;
       }
       setSignedIn(true);
-      const res = await startCheckout(chosen.id, "/memberships");
+      const res = await startCheckout(chosen.id, "/memberships", undefined, percentOff ? claimId : undefined);
       if (!res.ok) return setError(res.error ?? "Something went wrong.");
       // Secure Stripe payment page (or, without Stripe, it's granted).
       window.location.href = res.url ?? "/memberships?status=success";
@@ -247,9 +282,23 @@ function QrPlans({
         <p className="eyebrow">Ready to join us?</p>
         <h2 className="mt-1 text-2xl font-semibold">Memberships &amp; bundles</h2>
         <p className="mt-2 text-sm text-ink-600">
-          Pick what fits you and sign up right here — we&apos;ll still reach out about your gift.
+          {percentOff
+            ? "Pick what fits you and sign up right here."
+            : "Pick what fits you and sign up right here — we'll still reach out about your gift."}
         </p>
-        {sale && (
+        {anyGift && (
+          <div className="mx-auto mt-3 max-w-md rounded-2xl bg-brand-50 px-4 py-3 text-sm text-ink-800">
+            <p className="font-semibold">🎁 Your gift card: {percentOff}% off</p>
+            <p className="mt-0.5 text-xs text-ink-600">
+              Already applied below
+              {discountMonths === 0
+                ? " — on memberships it stays every month."
+                : ` — on monthly memberships it applies to your first ${discountMonths === 1 ? "month" : `${discountMonths} months`}.`}
+              {saleBeatsGift ? " Where our sale price is even lower, you get the sale price instead." : ""}
+            </p>
+          </div>
+        )}
+        {sale && !anyGift && (
           <p className="mx-auto mt-3 w-fit rounded-full bg-clay-100 px-4 py-1.5 text-sm font-semibold text-ink-800">
             🎉 Sale prices are live{sale.endsAt ? ` · ${saleEndsLabel(sale.endsAt, now)}` : ""}
           </p>
@@ -260,6 +309,22 @@ function QrPlans({
         <div id="qr-buy" className="card mt-5 border-brand-300 p-5 ring-2 ring-brand-300">
           <p className="text-sm text-ink-600">You chose</p>
           <p className="text-lg font-semibold">{chosen.name}</p>
+          {(() => {
+            const c = priced.find((p) => p.id === chosen.id);
+            if (!c?.giftApplied || c.salePriceCents == null) return null;
+            const monthly = c.kind === "UNLIMITED";
+            const fmt = (n: number) => `$${Number.isInteger(n / 100) ? n / 100 : (n / 100).toFixed(2)}`;
+            return (
+              <p className="text-sm font-medium text-brand-700">
+                🎁 With your {percentOff}% off: {fmt(c.salePriceCents)}
+                {monthly
+                  ? discountMonths === 0
+                    ? "/month"
+                    : ` for your first ${discountMonths === 1 ? "month" : `${discountMonths} months`}, then ${fmt(c.priceCents)}/month`
+                  : ""}
+              </p>
+            );
+          })()}
           {login !== null ? (
             <div className="mt-3 text-sm text-ink-700">
               <p>
@@ -317,7 +382,7 @@ function QrPlans({
       )}
 
       <div className="mt-6 space-y-6">
-        {groupPlans(plans).map((g) => (
+        {groupPlans(priced).map((g) => (
           <div key={g.kind}>
             <h3 className="text-lg font-semibold">{g.title}</h3>
             <p className="mb-3 text-xs text-ink-500">{g.blurb}</p>
@@ -325,7 +390,7 @@ function QrPlans({
               {g.plans.map((p) => (
                 <PlanCard
                   key={p.id}
-                  plan={p}
+                  plan={p.giftApplied ? { ...p, badge: `🎁 Your ${percentOff}% off` } : p}
                   now={now}
                   action={
                     <button
@@ -342,6 +407,103 @@ function QrPlans({
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+// Questions, or a request for an adjusted price — sent to the studio.
+function QrQuestions({ token, claimId, plans }: { token: string; claimId: string; plans: PlanCardPlan[] }) {
+  const [message, setMessage] = useState("");
+  const [planId, setPlanId] = useState("");
+  const [contactBy, setContactBy] = useState("TEXT");
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [pending, start] = useTransition();
+
+  function send(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    start(async () => {
+      const res = await qrAskQuestion(token, claimId, { message, planId: planId || undefined, contactBy });
+      if (!res.ok) return setError(res.error);
+      setSent(true);
+      setMessage("");
+    });
+  }
+
+  return (
+    <section id="qr-questions" className="card mt-8 p-6">
+      <h2 className="text-xl font-semibold">Questions, or need an adjusted price?</h2>
+      <p className="mt-1 text-sm text-ink-600">
+        Tell us what you&apos;re wondering or what would work for your budget — we read every
+        message and will reach out personally.
+      </p>
+      {sent ? (
+        <p className="mt-4 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800" role="status">
+          🤍 Thank you — we got your message and will be in touch soon. You can send another
+          below anytime.
+        </p>
+      ) : null}
+      <form onSubmit={send} className="mt-4 space-y-3">
+        <div>
+          <label className="label" htmlFor="qr-q-plan">
+            Which option is this about? <span className="font-normal text-ink-500">(optional)</span>
+          </label>
+          <select id="qr-q-plan" className="input" value={planId} onChange={(e) => setPlanId(e.target.value)}>
+            <option value="">General question</option>
+            {plans.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="qr-q-msg">
+            Your question or request
+          </label>
+          <textarea
+            id="qr-q-msg"
+            className="input min-h-[110px]"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="e.g. Is there a student or family price? Could I do $60 a month? What does a typical class look like?"
+            maxLength={2000}
+          />
+        </div>
+        <fieldset>
+          <legend className="label">Best way to reach you</legend>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { v: "TEXT", l: "Text" },
+              { v: "CALL", l: "Call" },
+              { v: "EMAIL", l: "Email" },
+            ].map((o) => (
+              <label
+                key={o.v}
+                className="flex cursor-pointer items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 py-1.5 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50"
+              >
+                <input
+                  type="radio"
+                  name="qr-contact"
+                  value={o.v}
+                  checked={contactBy === o.v}
+                  onChange={() => setContactBy(o.v)}
+                />
+                {o.l}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {error && (
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={pending || message.trim().length < 3} className="btn-primary">
+          {pending ? "Sending…" : "Send to Dwell"}
+        </button>
+      </form>
     </section>
   );
 }

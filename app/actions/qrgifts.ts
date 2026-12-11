@@ -12,7 +12,9 @@ import {
   generateGiftCode,
   isValidGiftPageToken,
 } from "@/lib/giftCodes";
-import { buildGiftLabel, giftPhrase } from "@/lib/giftTypes";
+import { buildGiftLabel, giftPercentOff, giftPhrase } from "@/lib/giftTypes";
+import { setQrDiscountMonths } from "@/lib/qrDiscount";
+import { money } from "@/lib/format";
 import { findExistingAccount } from "@/lib/accounts";
 
 async function requireStaff() {
@@ -43,7 +45,10 @@ export async function redeemGiftCode(
     email: string;
     code: string;
   }
-): Promise<{ ok: true; gift: string | null; claimId: string } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; gift: string | null; claimId: string; percentOff: number | null }
+  | { ok: false; error: string }
+> {
   if (!(await isValidGiftPageToken(token)))
     return { ok: false, error: "This page isn't available." };
 
@@ -88,7 +93,12 @@ export async function redeemGiftCode(
       `.\nPhone: ${phone}\nEmail: ${email}\n\nSee CRM → QR Code Gift Recipients to set up their account and gift.`
   );
   revalidatePath("/admin/qr-gifts");
-  return { ok: true, gift: giftPhrase(found.giftType, found.gift), claimId: found.id };
+  return {
+    ok: true,
+    gift: giftPhrase(found.giftType, found.gift),
+    claimId: found.id,
+    percentOff: giftPercentOff(found.giftType, found.gift),
+  };
 }
 
 // Public, after claiming a card: "Buy now" on a plan. Signs them in — using
@@ -120,13 +130,21 @@ export async function qrPrepareCheckout(
     const existing = g.memberId
       ? await prisma.user.findUnique({ where: { id: g.memberId } })
       : (await findExistingAccount({ email: g.email, phone: g.phone }))?.user ?? null;
-    if (existing)
+    if (existing) {
+      // Link the card to their account, so their gift discount is waiting
+      // on their Plans page after they log in.
+      if (!g.memberId)
+        await prisma.giftCode.update({
+          where: { id: g.id },
+          data: { memberId: existing.id, interestPlanId: plan.id, interestAt: new Date() },
+        });
       return {
         ok: false,
         needLogin: true,
         maskedEmail: maskEmail(existing.email),
         error: "You already have a Dwell account — please log in to finish.",
       };
+    }
     if (!password || password.length < 6)
       return { ok: false, error: "Please choose a password (at least 6 characters)." };
     const user = await prisma.user.create({
@@ -150,6 +168,58 @@ export async function qrPrepareCheckout(
     where: { id: g.id },
     data: { memberId: g.memberId ?? userId, interestPlanId: plan.id, interestAt: new Date() },
   });
+  revalidatePath("/admin/qr-gifts");
+  return { ok: true };
+}
+
+// Public, after claiming a card: questions, or a request for an adjusted
+// price. Saved on their card (CRM → QR Code Gift Recipients) and emailed to
+// the studio.
+export async function qrAskQuestion(
+  token: string,
+  claimId: string,
+  input: { message: string; planId?: string; contactBy?: string }
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!(await isValidGiftPageToken(token))) return { ok: false, error: "This page isn't available." };
+  const g = await prisma.giftCode.findUnique({ where: { id: claimId } });
+  if (!g || !g.redeemedAt || Date.now() - g.redeemedAt.getTime() > 60 * 24 * 3600e3)
+    return { ok: false, error: "Please fill out the form above first." };
+  const message = input.message.trim().slice(0, 2000);
+  if (message.length < 3) return { ok: false, error: "Please type your question or what you need." };
+  const plan = input.planId
+    ? await prisma.membershipPlan.findUnique({ where: { id: input.planId } })
+    : null;
+  const contactBy = ["TEXT", "CALL", "EMAIL"].includes(String(input.contactBy)) ? String(input.contactBy) : null;
+  const stamp = new Date().toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" });
+  const entry =
+    `[${stamp}]` +
+    (plan ? ` About: ${plan.name} (${money(plan.priceCents)}${plan.kind === "UNLIMITED" ? "/mo" : ""}).` : "") +
+    (contactBy ? ` Reach by: ${contactBy.toLowerCase()}.` : "") +
+    `\n${message}`;
+  await prisma.giftCode.update({
+    where: { id: g.id },
+    data: {
+      question: g.question ? `${g.question}\n\n${entry}` : entry,
+      questionAt: new Date(),
+      handled: false,
+    },
+  });
+  await notifyStudio(
+    `Question from QR page: ${g.firstName} ${g.lastName}`,
+    `${g.firstName} ${g.lastName} sent a question / price request from the QR gift page.` +
+      (plan ? `\nAbout: ${plan.name}` : "") +
+      (contactBy ? `\nBest way to reach them: ${contactBy.toLowerCase()}` : "") +
+      `\nPhone: ${g.phone}\nEmail: ${g.email}\nCard: ${g.code}${g.gift ? ` (${g.gift})` : ""}` +
+      `\n\n${message}\n\nTo give them an adjusted price: open their profile in the CRM → Special prices.`
+  );
+  revalidatePath("/admin/qr-gifts");
+  return { ok: true };
+}
+
+// CRM: how long a "% off membership" card discounts a monthly membership.
+export async function saveQrDiscountMonths(months: number) {
+  await requireStaff();
+  await setQrDiscountMonths(months);
   revalidatePath("/admin/qr-gifts");
   return { ok: true };
 }

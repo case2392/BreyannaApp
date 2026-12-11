@@ -9,7 +9,9 @@ import {
   CopyTextButton,
   DeleteGiftCodeButton,
   GiftRecipientActions,
+  QrDiscountMonthsSetting,
 } from "@/components/admin/QrGiftTools";
+import { qrDiscountMonths } from "@/lib/qrDiscount";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +77,16 @@ export default async function QrGiftsPage() {
         </div>
       </div>
 
+      <div className="card mb-6 p-4">
+        <h2 className="font-semibold">Discounts on the QR page</h2>
+        <p className="mb-2 mt-0.5 text-xs text-ink-500">
+          After someone claims a card, they see your memberships, class packs and sauna bundles
+          and can buy right there. A “% off membership” card&apos;s discount is already taken off
+          those prices (or your sale price, if it&apos;s lower) and is used once.
+        </p>
+        <QrDiscountMonthsSetting value={await qrDiscountMonths()} />
+      </div>
+
       {/* Recipients */}
       <h2 className="mb-3 font-semibold">Gift recipients</h2>
       {redeemed.length === 0 ? (
@@ -111,6 +123,26 @@ export default async function QrGiftsPage() {
                   <span className="font-mono">{r.code}</span> · Claimed{" "}
                   {shortDate(r.redeemedAt!)} {timeLabel(r.redeemedAt!)}
                 </div>
+                {r.giftType === "MEMBERSHIP_DISCOUNT" && (
+                  <div className="mt-1 text-xs text-ink-600">
+                    {r.discountUsedAt
+                      ? `✓ Discount used on a purchase · ${shortDate(r.discountUsedAt)}`
+                      : "Discount not used yet"}
+                  </div>
+                )}
+                {r.question && (
+                  <div className="mt-2 whitespace-pre-line rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-ink-800">
+                    <b>💬 Question / price request</b>
+                    {r.questionAt ? ` · ${shortDate(r.questionAt)} ${timeLabel(r.questionAt)}` : ""}
+                    {"\n"}
+                    {r.question}
+                    {r.memberId && (
+                      <a href={`/admin/members/${r.memberId}`} className="mt-1 block font-semibold text-brand-700 hover:underline">
+                        Open their profile to set a special price →
+                      </a>
+                    )}
+                  </div>
+                )}
                 {r.interestPlanId && (
                   <div className="mt-1 text-xs font-medium text-brand-700">
                     🛒 Chose “{chosenPlans.get(r.interestPlanId) ?? "a plan"}” to buy

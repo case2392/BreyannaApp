@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { shortDate, planPerks, planBullets, money } from "@/lib/format";
 import { openOffersFor } from "@/lib/offers";
+import { giftDiscountFor, qrDiscountMonths } from "@/lib/qrDiscount";
+import { withGiftPrice } from "@/lib/giftTypes";
 import { PriceTag } from "@/components/PriceTag";
 import { studioNow } from "@/lib/time";
 import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
@@ -73,6 +75,8 @@ export default async function MembershipsPage({
   const regularPlans = plans.filter((p) => needsOf(p).length === 0);
   // Private special prices for this member.
   const offers = await openOffersFor(user.id);
+  // A "% off membership" gift card they claimed (QR page), not used yet.
+  const [giftCard, giftMonths] = await Promise.all([giftDiscountFor(user.id), qrDiscountMonths()]);
   const offerLinkMissing =
     Boolean(searchParams.offer) && !offers.some((o) => o.id === searchParams.offer);
   // Sale comparisons use the studio's clock (sale dates are studio dates).
@@ -104,6 +108,36 @@ export default async function MembershipsPage({
           claimed already or ended. If you have another Dwell account, log in to that
           one, or contact the studio and we&apos;ll help.
         </div>
+      )}
+
+      {giftCard && (
+        <section className="mb-8" id="gift-card">
+          <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-ink-500">
+            🎁 Your gift card: {giftCard.pct}% off
+          </h2>
+          <p className="mb-3 text-xs text-ink-500 sm:text-sm">
+            Already taken off the prices below
+            {giftMonths === 0
+              ? " (memberships keep it every month)"
+              : ` (monthly memberships: your first ${giftMonths === 1 ? "month" : `${giftMonths} months`})`}
+            . Where a sale price is even lower, you get the sale price. One use.
+          </p>
+          <div className="grid grid-cols-2 gap-3 pt-1 sm:gap-4 lg:grid-cols-3">
+            {regularPlans
+              .filter((p) => ["UNLIMITED", "PACK"].includes(p.kind))
+              .map((p) => withGiftPrice(p, giftCard.pct, giftMonths, now))
+              .filter((p) => p.giftApplied)
+              .map((p) => (
+                <div key={p.id} className="flex">
+                  <PlanCard
+                    plan={{ ...p, badge: `🎁 Your ${giftCard.pct}% off` }}
+                    now={now}
+                    action={<BuyButton planId={p.id} giftId={giftCard.id} label="Buy with my gift" />}
+                  />
+                </div>
+              ))}
+          </div>
+        </section>
       )}
 
       {offers.length > 0 && (

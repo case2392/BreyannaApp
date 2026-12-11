@@ -4,6 +4,7 @@ import { notifyStudio } from "./notify";
 import { money } from "./format";
 import { stripeMonthlyRate } from "./stripeRate";
 import { markOfferUsed } from "./offers";
+import { markGiftDiscountUsed } from "./qrDiscount";
 import type { MembershipPlan } from "@prisma/client";
 
 // Grant (or extend) a membership for a user. Shared by the instant-grant
@@ -168,6 +169,7 @@ export async function finalizeCheckoutSession(
         checkoutSessionId: session.id,
       });
       await markOfferUsed(session.metadata?.offerId, granted?.id);
+      await markGiftDiscountUsed(session.metadata?.giftCodeId);
     } else {
       // Granted once per checkout, even if the webhook got there first.
       const granted = await grantMembership(userId, plan, {
@@ -175,6 +177,7 @@ export async function finalizeCheckoutSession(
         checkoutSessionId: session.id,
       });
       await markOfferUsed(session.metadata?.offerId, granted.id);
+      await markGiftDiscountUsed(session.metadata?.giftCodeId);
     }
     return true;
   } catch {

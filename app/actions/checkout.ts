@@ -9,6 +9,9 @@ import { grantMembership } from "@/lib/membership";
 import { activeSale } from "@/lib/sale";
 import { salePricing } from "@/lib/saleCheckout";
 import { markOfferUsed, usableOffer } from "@/lib/offers";
+import { giftDiscountFor, markGiftDiscountUsed, qrDiscountMonths } from "@/lib/qrDiscount";
+import { withGiftPrice } from "@/lib/giftTypes";
+import { studioNow } from "@/lib/time";
 import { notifyStudio } from "@/lib/notify";
 
 function siteOrigin(): string {
@@ -51,7 +54,13 @@ async function ensureCustomer(user: {
   return customer.id;
 }
 
-export async function startCheckout(planId: string, returnTo?: string, offerId?: string) {
+export async function startCheckout(
+  planId: string,
+  returnTo?: string,
+  offerId?: string,
+  // A "% off membership" gift card claimed on the QR page.
+  giftId?: string
+) {
   // Only same-site paths we know about (e.g. back to the sauna booking).
   const back =
     returnTo && /^\/(sauna|memberships)(\?[\w=&%.:+-]*)?$/.test(returnTo)
@@ -79,7 +88,24 @@ export async function startCheckout(planId: string, returnTo?: string, offerId?:
   }
 
   // A member's special price replaces any sale.
-  const sale = offer ? null : activeSale(plan);
+  let sale = offer ? null : activeSale(plan);
+  let lockedIn = plan.saleLockedIn;
+  let saleMonths = plan.saleMonths;
+  // Gift card % off: off the regular price — or the sale, if that's lower.
+  let giftUsed: string | null = null;
+  if (giftId && !offer && !plan.requiresPlanIds && ["UNLIMITED", "PACK"].includes(plan.kind)) {
+    const gift = await giftDiscountFor(user.id, giftId);
+    if (!gift)
+      return { ok: false, error: "That gift card discount has already been used or has expired — please contact the studio." };
+    const months = await qrDiscountMonths();
+    const priced = withGiftPrice(plan, gift.pct, months, studioNow());
+    if (priced.giftApplied) {
+      sale = activeSale(priced, studioNow());
+      lockedIn = priced.saleLockedIn;
+      saleMonths = priced.saleMonths;
+      giftUsed = gift.id;
+    }
+  }
 
   // No Stripe configured → keep the demo behaviour (grant instantly).
   if (!stripeEnabled()) {
@@ -87,6 +113,7 @@ export async function startCheckout(planId: string, returnTo?: string, offerId?:
       pricePaidCents: offer?.priceCents ?? sale?.saleCents ?? plan.priceCents,
     });
     await markOfferUsed(offer?.id, m.id);
+    await markGiftDiscountUsed(giftUsed);
     revalidatePath("/memberships");
     revalidatePath("/schedule");
     revalidatePath("/sauna");
@@ -103,14 +130,16 @@ export async function startCheckout(planId: string, returnTo?: string, offerId?:
         fullCents: plan.priceCents,
         saleCents: sale?.saleCents ?? null,
         subscription: isSubscription,
-        lockedIn: plan.saleLockedIn,
-        months: plan.saleMonths,
+        lockedIn,
+        months: saleMonths,
+        kind: giftUsed ? "gift" : "sale",
       });
   if (!pricing.ok) return { ok: false, error: pricing.error };
   const meta = {
     userId: user.id,
     planId: plan.id,
     ...(offer ? { offerId: offer.id } : {}),
+    ...(giftUsed ? { giftCodeId: giftUsed } : {}),
   };
 
   const session = await stripe!.checkout.sessions.create({

@@ -668,6 +668,11 @@ model GiftCode {
   // The plan they chose to buy from the QR page (and when).
   interestPlanId String?
   interestAt     DateTime?
+  // "% off membership" cards: used on a purchase (once).
+  discountUsedAt DateTime?
+  // Questions / adjusted-price requests sent from the QR page.
+  question       String?
+  questionAt     DateTime?
   createdAt  DateTime  @default(now())
 
   @@index([redeemedAt])
