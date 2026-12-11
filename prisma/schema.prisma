@@ -665,6 +665,9 @@ model GiftCode {
   handled    Boolean   @default(false)
   // Member account created for this recipient (if any).
   memberId   String?
+  // The plan they chose to buy from the QR page (and when).
+  interestPlanId String?
+  interestAt     DateTime?
   createdAt  DateTime  @default(now())
 
   @@index([redeemedAt])

@@ -3,7 +3,9 @@
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { getCurrentUser, isStaff, hashPassword } from "@/lib/auth";
+import { getCurrentUser, isStaff, hashPassword, setSessionCookie } from "@/lib/auth";
+import { maskEmail } from "@/lib/accounts";
+import { fireAutomation } from "@/lib/automations";
 import { notifyStudio } from "@/lib/notify";
 import {
   normalizeGiftCode,
@@ -41,7 +43,7 @@ export async function redeemGiftCode(
     email: string;
     code: string;
   }
-): Promise<{ ok: true; gift: string | null } | { ok: false; error: string }> {
+): Promise<{ ok: true; gift: string | null; claimId: string } | { ok: false; error: string }> {
   if (!(await isValidGiftPageToken(token)))
     return { ok: false, error: "This page isn't available." };
 
@@ -86,7 +88,70 @@ export async function redeemGiftCode(
       `.\nPhone: ${phone}\nEmail: ${email}\n\nSee CRM → QR Code Gift Recipients to set up their account and gift.`
   );
   revalidatePath("/admin/qr-gifts");
-  return { ok: true, gift: giftPhrase(found.giftType, found.gift) };
+  return { ok: true, gift: giftPhrase(found.giftType, found.gift), claimId: found.id };
+}
+
+// Public, after claiming a card: "Buy now" on a plan. Signs them in — using
+// the details they just gave plus a password — so they can go straight to
+// payment (the page then calls startCheckout). Existing accounts (same email
+// or phone) are asked to log in instead. Records the plan they chose for the
+// studio.
+export async function qrPrepareCheckout(
+  token: string,
+  claimId: string,
+  planId: string,
+  password?: string
+): Promise<
+  | { ok: true }
+  | { ok: false; error: string; needLogin?: boolean; maskedEmail?: string }
+> {
+  if (!(await isValidGiftPageToken(token))) return { ok: false, error: "This page isn't available." };
+  const g = await prisma.giftCode.findUnique({ where: { id: claimId } });
+  // Only right after claiming the card on this page.
+  if (!g || !g.redeemedAt || !g.email || !g.firstName || !g.lastName || Date.now() - g.redeemedAt.getTime() > 7 * 24 * 3600e3)
+    return { ok: false, error: "Please fill out the form above first." };
+  const plan = await prisma.membershipPlan.findUnique({ where: { id: planId } });
+  if (!plan || !plan.active || plan.requiresPlanIds)
+    return { ok: false, error: "That option isn't available right now." };
+
+  const me = await getCurrentUser();
+  let userId = me?.id ?? null;
+  if (!userId) {
+    const existing = g.memberId
+      ? await prisma.user.findUnique({ where: { id: g.memberId } })
+      : (await findExistingAccount({ email: g.email, phone: g.phone }))?.user ?? null;
+    if (existing)
+      return {
+        ok: false,
+        needLogin: true,
+        maskedEmail: maskEmail(existing.email),
+        error: "You already have a Dwell account — please log in to finish.",
+      };
+    if (!password || password.length < 6)
+      return { ok: false, error: "Please choose a password (at least 6 characters)." };
+    const user = await prisma.user.create({
+      data: {
+        firstName: g.firstName,
+        lastName: g.lastName,
+        email: g.email.toLowerCase(),
+        phone: g.phone,
+        passwordHash: hashPassword(password),
+        role: "MEMBER",
+        lastLoginAt: new Date(),
+        lastSeenAt: new Date(),
+        notes: `Signed up from QR gift card ${g.code}${g.gift ? ` — ${g.gift}` : ""}`,
+      },
+    });
+    await fireAutomation("welcome", user, {}).catch(() => {});
+    setSessionCookie(user.id);
+    userId = user.id;
+  }
+  await prisma.giftCode.update({
+    where: { id: g.id },
+    data: { memberId: g.memberId ?? userId, interestPlanId: plan.id, interestAt: new Date() },
+  });
+  revalidatePath("/admin/qr-gifts");
+  return { ok: true };
 }
 
 // Parse "CODE" or "CODE - gift" / "CODE, gift" lines. Only a comma or a dash

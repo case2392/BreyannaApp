@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 import { GiftRedeemForm } from "@/components/GiftRedeemForm";
 import { isValidGiftPageToken } from "@/lib/giftCodes";
+import { prisma } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+import { studioNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -16,6 +19,17 @@ export default async function QrGiftWelcomePage({
 }) {
   // Only reachable through the QR code's secret link.
   if (!(await isValidGiftPageToken(params.token))) notFound();
+
+  // What they can sign up for right after: every unlimited membership, class
+  // pack and sauna bundle the public can buy (sale prices shown next to the
+  // full price, just like the Plans page). Member-only add-ons aren't shown.
+  const [plans, me] = await Promise.all([
+    prisma.membershipPlan.findMany({
+      where: { active: true, requiresPlanIds: null, kind: { in: ["UNLIMITED", "PACK"] } },
+      orderBy: { priceCents: "asc" },
+    }),
+    getCurrentUser(),
+  ]);
 
   return (
     <main
@@ -38,7 +52,12 @@ export default async function QrGiftWelcomePage({
           </p>
         </div>
 
-        <GiftRedeemForm token={params.token} />
+        <GiftRedeemForm
+          token={params.token}
+          plans={plans}
+          now={studioNow()}
+          loggedIn={Boolean(me)}
+        />
       </div>
     </main>
   );

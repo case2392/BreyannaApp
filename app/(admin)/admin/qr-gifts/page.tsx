@@ -35,6 +35,13 @@ export default async function QrGiftsPage() {
     QRCode.toString(url, { ...qrOpts, type: "svg" }),
     prisma.giftCode.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
+  // Plans recipients chose on the QR page.
+  const chosenIds = Array.from(new Set(codes.map((c) => c.interestPlanId).filter(Boolean))) as string[];
+  const chosenPlans = new Map(
+    (await prisma.membershipPlan.findMany({ where: { id: { in: chosenIds } }, select: { id: true, name: true } })).map(
+      (p) => [p.id, p.name]
+    )
+  );
   const qrSvgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}`;
 
   const redeemed = codes
@@ -104,6 +111,13 @@ export default async function QrGiftsPage() {
                   <span className="font-mono">{r.code}</span> · Claimed{" "}
                   {shortDate(r.redeemedAt!)} {timeLabel(r.redeemedAt!)}
                 </div>
+                {r.interestPlanId && (
+                  <div className="mt-1 text-xs font-medium text-brand-700">
+                    🛒 Chose “{chosenPlans.get(r.interestPlanId) ?? "a plan"}” to buy
+                    {r.interestAt ? ` · ${shortDate(r.interestAt)}` : ""} — check their profile to
+                    see if payment went through.
+                  </div>
+                )}
               </div>
               <GiftRecipientActions id={r.id} memberId={r.memberId} handled={r.handled} />
             </div>
