@@ -8,10 +8,14 @@ import {
 } from "@/components/admin/SessionControls";
 import { EditSessionForm } from "@/components/admin/EditSessionForm";
 import { studioNow } from "@/lib/time";
+import { FreeWeekForm } from "@/components/admin/FreeWeekForm";
+import { ensureFreeWeekRefunds, freeWeekOver, getFreeWeek } from "@/lib/freeWeek";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminSchedulePage() {
+  await ensureFreeWeekRefunds();
+  const freeWeek = await getFreeWeek();
   // Show today's classes for the whole day (Central), not just ones still ahead.
   const now = studioNow();
   const startOfToday = new Date(now);
@@ -60,6 +64,13 @@ export default async function AdminSchedulePage() {
           Past classes →
         </Link>
       </div>
+
+      <section
+        className={`card mb-6 p-5 ${freeWeek.enabled && !freeWeekOver(freeWeek, now) ? "border-brand-300 ring-2 ring-brand-200" : ""}`}
+      >
+        <h2 className="mb-3 font-semibold">🎉 Free class days</h2>
+        <FreeWeekForm value={freeWeek} />
+      </section>
 
       <div className="mb-8">
         <CreateSessionForm

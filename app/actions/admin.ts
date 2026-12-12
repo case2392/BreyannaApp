@@ -1,5 +1,6 @@
 "use server";
 
+import { freeWeekRange, normalizeFreeWeek, refundFreeWeekCredits, saveFreeWeek } from "@/lib/freeWeek";
 import { revalidatePath } from "next/cache";
 import { parseSaleForm, parseSaleDuration } from "@/lib/sale";
 import { saveSaleBannerSettings } from "@/lib/saleBanner";
@@ -1332,4 +1333,26 @@ export async function makeMainEmail(id: string) {
   revalidatePath(`/admin/members/${e.userId}`);
   revalidatePath("/admin/members");
   return { ok: true as const };
+}
+
+// Free class days (e.g. Grand Opening week): every class between two dates
+// is free. Saving also gives back any pack credits / bonus classes already
+// used on classes in those days.
+export async function saveFreeWeekForm(_prev: unknown, formData: FormData) {
+  await requireStaff();
+  const w = normalizeFreeWeek({
+    enabled: formData.get("enabled") === "on",
+    from: String(formData.get("from") || ""),
+    to: String(formData.get("to") || ""),
+    title: String(formData.get("title") || ""),
+  });
+  await saveFreeWeek(w);
+  const refunded = await refundFreeWeekCredits(w);
+  revalidatePath("/", "layout");
+  return {
+    ok: true,
+    message: w.enabled
+      ? `Saved — every class ${freeWeekRange(w)} is free.${refunded > 0 ? ` Gave back ${refunded} credit${refunded === 1 ? "" : "s"} already used on those classes.` : ""}`
+      : "Saved — free class days are off.",
+  };
 }

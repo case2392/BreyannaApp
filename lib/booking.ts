@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { capacityLimited } from "./format";
+import { getFreeWeek, inFreeWeek } from "./freeWeek";
 import type { Membership, MembershipPlan } from "@prisma/client";
 
 type MembershipWithPlan = Membership & { plan: MembershipPlan };
@@ -268,9 +269,10 @@ export async function bookClass(
   }
 
   const creditCost = session.classType.creditCost;
-  const isFree = session.classType.free;
+  // Free community classes, free class days (e.g. Grand Opening week) and
+  // staff comps need no membership or credits.
+  const isFree = session.classType.free || inFreeWeek(await getFreeWeek(), session.startsAt);
 
-  // Free community classes (or a staff comp) need no membership or credits.
   let membership: MembershipWithPlan | null = null;
   let bonus: MembershipWithPlan | null = null;
   if (!isFree && !opts?.comp) {
@@ -441,6 +443,9 @@ async function cancelBookingRecord(
   // Captures who (if anyone) was promoted off the waitlist, so the caller can
   // notify them. Set inside the transaction.
   let promotedUserId: string | null = null;
+  // Free classes / free class days: whoever is next gets the spot free.
+  const freeClass =
+    booking.session.classType.free || inFreeWeek(await getFreeWeek(), booking.session.startsAt);
 
   await prisma.$transaction(async (tx) => {
     // Refund the credit that was spent, if any.
@@ -490,7 +495,13 @@ async function cancelBookingRecord(
           (m) => m.plan.kind !== "UNLIMITED" && m.creditsRemaining >= cost
         );
         const chosen = unlimited ?? pack;
-        if (next.bonusMembershipId) {
+        if (freeClass) {
+          await tx.booking.update({
+            where: { id: next.id },
+            data: { status: "BOOKED", membershipId: null, bonusMembershipId: null },
+          });
+          promotedUserId = next.userId;
+        } else if (next.bonusMembershipId) {
           // Waiting on their monthly bonus class — no credit to charge.
           await tx.booking.update({
             where: { id: next.id },

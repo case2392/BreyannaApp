@@ -20,6 +20,7 @@ import { studioNow } from "@/lib/time";
 import { activeSale } from "@/lib/sale";
 import { memberExtrasFor } from "@/lib/offers";
 import { MemberExtrasPanel } from "@/components/MemberExtras";
+import { ensureFreeWeekRefunds, freeWeekOver, freeWeekRange, getFreeWeek, inFreeWeek, type FreeWeek } from "@/lib/freeWeek";
 
 export const dynamic = "force-dynamic";
 
@@ -100,14 +101,15 @@ function dayItems(
   userId: string,
   now: Date,
   compact: boolean,
-  guestPasses: number
+  guestPasses: number,
+  freeWeek: FreeWeek
 ) {
   const items: { key: string; at: number; node: JSX.Element }[] = [
     ...sessions.map((s) => ({
       key: `c${s.id}`,
       at: s.startsAt.getTime(),
       node: (
-        <ClassCard
+        <ClassCard freeWeek={freeWeek}
           s={s}
           userId={userId}
           now={now}
@@ -164,13 +166,16 @@ function ClassCard({
   now,
   guestPasses = 0,
   compact = false,
+  freeWeek,
 }: {
   s: SessionWithDetails;
   userId: string;
   now: Date;
   guestPasses?: number;
   compact?: boolean;
+  freeWeek?: FreeWeek;
 }) {
+  const freeDay = freeWeek ? inFreeWeek(freeWeek, s.startsAt) : false;
   // Capacity/sold-out only applies to cycle classes; members never see counts.
   const confirmed =
     s.bookings.filter((b) => b.status !== "WAITLISTED").length +
@@ -234,6 +239,8 @@ function ClassCard({
             ? "Registration closed"
             : isFull
             ? "Sold out"
+            : freeDay
+            ? <span className="font-semibold text-brand-700">🎉 Free</span>
             : s.classType.free
             ? "Free"
             : ""}
@@ -291,7 +298,8 @@ export default async function SchedulePage({
   searchParams: { view?: string; w?: string };
 }) {
   const user = (await getCurrentUser())!;
-  const extras = await memberExtrasFor(user.id);
+  await ensureFreeWeekRefunds();
+  const [extras, freeWeek] = await Promise.all([memberExtrasFor(user.id), getFreeWeek()]);
   const now = studioNow();
 
   const view = searchParams.view === "list" ? "list" : "week";
@@ -350,6 +358,17 @@ export default async function SchedulePage({
         </div>
         <Toggle view={view} weekOffset={weekOffset} />
       </div>
+      {freeWeek.enabled && !freeWeekOver(freeWeek, now) && (
+        <div className="mb-5 rounded-xl bg-brand-700 px-4 py-3 text-white">
+          <p className="font-semibold">
+            🎉 {freeWeek.title} · {freeWeekRange(freeWeek)} — every class is free!
+          </p>
+          <p className="mt-0.5 text-sm text-white/85">
+            Book any class those days — no membership or credits needed, and nothing is used from
+            your plan. Bring a friend! 🤍
+          </p>
+        </div>
+      )}
       <MemberExtrasPanel extras={extras} category="CLASS" compact />
 
       {pastDueCount > 0 && (
@@ -363,13 +382,23 @@ export default async function SchedulePage({
       )}
 
       {activeMemberships.length === 0 && pastDueCount === 0 && (
-        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          You don&apos;t have an active membership yet.{" "}
-          <Link href="/memberships" className="font-semibold underline">
-            Choose a plan
-          </Link>{" "}
-          to start booking classes.
-        </div>
+        freeWeek.enabled && !freeWeekOver(freeWeek, now) ? (
+          <div className="mb-6 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-ink-800">
+            No membership needed to book {freeWeekRange(freeWeek)} — just tap Book! Loving it?{" "}
+            <Link href="/memberships" className="font-semibold text-brand-700 underline">
+              Choose a plan
+            </Link>{" "}
+            to keep coming after {freeWeek.title}.
+          </div>
+        ) : (
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            You don&apos;t have an active membership yet.{" "}
+            <Link href="/memberships" className="font-semibold underline">
+              Choose a plan
+            </Link>{" "}
+            to start booking classes.
+          </div>
+        )
       )}
 
       {bonusPlan && bonusTypes.length > 0 && (
@@ -427,9 +456,10 @@ async function WeekView({
 }) {
   const weekStart = startOfWeek(now, weekOffset);
   const weekEnd = addDays(weekStart, 7); // exclusive: next Monday 00:00
-  const [sessions, events] = await Promise.all([
+  const [sessions, events, freeWeek] = await Promise.all([
     loadSessions(weekStart, weekEnd),
     loadEvents(weekStart, weekEnd),
+    getFreeWeek(),
   ]);
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
@@ -470,7 +500,8 @@ async function WeekView({
             user.id,
             now,
             true,
-            guestPasses
+            guestPasses,
+            freeWeek
           );
           const isToday = sameDay(day, now);
           return (
@@ -510,9 +541,10 @@ async function ListView({
   guestPasses: number;
 }) {
   const horizon = addDays(now, 14);
-  const [sessions, events] = await Promise.all([
+  const [sessions, events, freeWeek] = await Promise.all([
     loadSessions(now, horizon),
     loadEvents(now, horizon),
+    getFreeWeek(),
   ]);
   const byDay = groupBy(sessions, (s) => s.startsAt.toDateString());
   const eventsByDay = groupBy(events, (e) => e.startsAt!.toDateString());
@@ -543,7 +575,8 @@ async function ListView({
               user.id,
               now,
               false,
-              guestPasses
+              guestPasses,
+              freeWeek
             ).map((it) => (
               <div key={it.key}>{it.node}</div>
             ))}

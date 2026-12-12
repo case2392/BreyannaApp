@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getFreeWeek, inFreeWeek, freeWeekOver, freeWeekRange } from "@/lib/freeWeek";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isStaff } from "@/lib/auth";
 import { dayLabel, timeLabel, groupBy, money } from "@/lib/format";
@@ -48,6 +49,13 @@ export default async function LandingPage() {
   const now = studioNow();
   const weekEnd = new Date(now);
   weekEnd.setDate(weekEnd.getDate() + 7);
+  // Free class days (Grand Opening week): show the whole stretch.
+  const freeWeek = await getFreeWeek();
+  const freeOn = freeWeek.enabled && !freeWeekOver(freeWeek, now);
+  if (freeOn) {
+    const end = new Date(new Date(`${freeWeek.to}T00:00:00Z`).getTime() + 24 * 3600e3);
+    if (end > weekEnd && end.getTime() - now.getTime() < 21 * 24 * 3600e3) weekEnd.setTime(end.getTime());
+  }
 
   await applySaunaIncludedDefaults();
   const [classTypes, plans, upcoming, upcomingEvents] = await Promise.all([
@@ -95,6 +103,19 @@ export default async function LandingPage() {
       <MarketingHeader authed={authed} dashboardHref={dashboardHref} />
 
       <main id="main-content">
+      {freeOn && (
+        <div className="bg-brand-700 px-4 py-3 text-center text-white">
+          <p className="text-sm font-semibold sm:text-base">
+            🎉 {freeWeek.title} · {freeWeekRange(freeWeek)} — <span className="underline decoration-clay-300 decoration-2 underline-offset-4">every class is FREE!</span>
+          </p>
+          <p className="mt-0.5 text-xs text-white/85 sm:text-sm">
+            Create a free account and reserve your spot — we can&apos;t wait to celebrate with you.{" "}
+            <a href="#schedule" className="font-semibold text-white underline">
+              See the schedule →
+            </a>
+          </p>
+        </div>
+      )}
       {/* Hero */}
       <section className="relative overflow-hidden">
         {/* Optional hero photo (shows if /photos/hero.jpg exists). */}
@@ -247,10 +268,17 @@ export default async function LandingPage() {
             {upcomingEvents.length > 0 ? "Upcoming classes & events" : "Upcoming classes"}
           </h2>
           <span className="rule mt-5" />
-          <p className="mx-auto mt-5 max-w-xl text-ink-600">
-            Reserve your spot in seconds. New here? Create a free account to
-            book your first class.
-          </p>
+          {freeOn ? (
+            <p className="mx-auto mt-5 max-w-xl rounded-2xl bg-brand-50 px-5 py-3 text-ink-800">
+              🎉 <b>{freeWeek.title}:</b> every class {freeWeekRange(freeWeek)} is <b>free</b>! Create a
+              free account and reserve your spot — no membership needed.
+            </p>
+          ) : (
+            <p className="mx-auto mt-5 max-w-xl text-ink-600">
+              Reserve your spot in seconds. New here? Create a free account to
+              book your first class.
+            </p>
+          )}
         </div>
 
         {upcomingItems.length === 0 ? (
@@ -306,7 +334,14 @@ export default async function LandingPage() {
                           {timeLabel(item.s.startsAt)}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="font-medium leading-snug">{item.s.classType.name}</div>
+                          <div className="font-medium leading-snug">
+                            {item.s.classType.name}
+                            {(inFreeWeek(freeWeek, item.s.startsAt) || item.s.classType.free) && (
+                              <span className="badge ml-1.5 bg-brand-600 align-middle font-semibold text-white">
+                                FREE
+                              </span>
+                            )}
+                          </div>
                           {item.s.theme && (
                             <div className="text-xs font-semibold text-brand-700">✨ {item.s.theme}</div>
                           )}
@@ -317,8 +352,11 @@ export default async function LandingPage() {
                             </p>
                           )}
                         </div>
-                        <Link href="/login" className="btn-secondary shrink-0 text-xs">
-                          Reserve
+                        <Link
+                          href={authed ? "/schedule" : inFreeWeek(freeWeek, item.s.startsAt) ? "/register?next=/schedule" : "/login"}
+                          className="btn-secondary shrink-0 text-xs"
+                        >
+                          {inFreeWeek(freeWeek, item.s.startsAt) ? "Reserve free" : "Reserve"}
                         </Link>
                       </div>
                     )
