@@ -304,6 +304,8 @@ model GuestBooking {
   stripeRef    String?  @unique
   // "BOOKED" | "CANCELLED" | "ATTENDED" | "NO_SHOW"
   status       String   @default("BOOKED")
+  // Staff checked "Reached out" on the roster.
+  reachedOutAt DateTime?
   createdAt    DateTime @default(now())
 
   @@index([sessionId])
@@ -338,6 +340,8 @@ model Booking {
   cancelReason String?
   // Why the member cancelled (they're asked when cancelling).
   memberCancelReason String?
+  // Staff checked "Reached out" on the roster (e.g. a first-class follow-up).
+  reachedOutAt DateTime?
   // Position used to order the waitlist
   createdAt    DateTime @default(now())
 

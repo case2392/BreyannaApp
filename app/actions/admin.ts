@@ -1356,3 +1356,12 @@ export async function saveFreeWeekForm(_prev: unknown, formData: FormData) {
       : "Saved — free class days are off.",
   };
 }
+
+// Roster: "Reached out" checkbox for a member's booking or a guest.
+export async function setReachedOut(kind: "member" | "guest", id: string, on: boolean) {
+  await requireStaff();
+  const data = { reachedOutAt: on ? new Date() : null };
+  if (kind === "guest") await prisma.guestBooking.update({ where: { id }, data });
+  else await prisma.booking.update({ where: { id }, data });
+  return { ok: true, at: data.reachedOutAt?.toISOString() ?? null };
+}

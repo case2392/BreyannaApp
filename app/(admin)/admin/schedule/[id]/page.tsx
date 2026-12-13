@@ -12,6 +12,7 @@ import { RemoveBookingButton } from "@/components/admin/RemoveBookingButton";
 import { EditSessionForm } from "@/components/admin/EditSessionForm";
 import { SessionNotes } from "@/components/admin/SessionNotes";
 import { CopyInviteLink } from "@/components/admin/CopyInviteLink";
+import { RosterChecks } from "@/components/admin/RosterChecks";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,42 @@ export default async function RosterPage({
   const activeGuests = session.guestBookings.filter(
     (g) => g.status !== "CANCELLED"
   );
+
+  // "1st class?" — classes each person came to (or is booked into) before this
+  // one: their own bookings plus times they came as someone's guest. Guests
+  // are matched by email or phone.
+  const digits = (p?: string | null) => (p ?? "").replace(/\D/g, "").slice(-10);
+  const earlierWhere = {
+    status: { in: ["BOOKED", "ATTENDED"] },
+    session: { startsAt: { lt: session.startsAt }, cancelled: false },
+  };
+  const people = [
+    ...confirmed.map((b) => ({ key: `m${b.id}`, userId: b.userId, email: b.user.email, phone: b.user.phone })),
+    ...activeGuests.map((g) => ({ key: `g${g.id}`, userId: null as string | null, email: g.email, phone: g.phone })),
+  ];
+  const emails = Array.from(new Set(people.map((x) => x.email?.toLowerCase()).filter(Boolean))) as string[];
+  const [earlierMine, earlierGuest] = await Promise.all([
+    prisma.booking.findMany({
+      where: { ...earlierWhere, user: { OR: [{ id: { in: people.map((x) => x.userId).filter(Boolean) as string[] } }, ...emails.map((e) => ({ email: { equals: e, mode: "insensitive" as const } }))] } },
+      select: { userId: true, user: { select: { email: true, phone: true } } },
+    }),
+    prisma.guestBooking.findMany({
+      where: { ...earlierWhere, OR: [{ phone: { not: null } }, { email: { not: null } }] },
+      select: { email: true, phone: true },
+    }),
+  ]);
+  const priorFor = (x: (typeof people)[number]) => {
+    const e = x.email?.toLowerCase();
+    const d = digits(x.phone);
+    const same = (email?: string | null, phone?: string | null) =>
+      (e && email?.toLowerCase() === e) || (d.length >= 7 && digits(phone) === d);
+    return (
+      earlierMine.filter((b) => (x.userId && b.userId === x.userId) || same(b.user.email, b.user.phone)).length +
+      earlierGuest.filter((g) => same(g.email, g.phone)).length
+    );
+  };
+  const prior = new Map(people.map((x) => [x.key, priorFor(x)]));
+  const firstTimers = people.filter((x) => prior.get(x.key) === 0).length;
 
   // Naive wall-clock date/time strings for the edit form (match how times are
   // stored — see lib/time.ts).
@@ -156,6 +193,12 @@ export default async function RosterPage({
               : `${confirmed.length + activeGuests.length} booked`}
             )
           </h2>
+          {people.length > 0 && (
+            <span className="text-xs text-ink-500">
+              ✨ {firstTimers} first-timer{firstTimers === 1 ? "" : "s"} ·{" "}
+              {[...confirmed, ...activeGuests].filter((x) => x.reachedOutAt).length} reached out
+            </span>
+          )}
         </div>
         {confirmed.length === 0 ? (
           <p className="text-sm text-ink-500">No-one booked yet.</p>
@@ -164,19 +207,36 @@ export default async function RosterPage({
             {confirmed.map((b) => (
               <li
                 key={b.id}
-                className="flex items-center justify-between py-3"
+                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div>
                   <div className="font-medium">
                     {b.user.firstName} {b.user.lastName}
                   </div>
-                  <div className="text-xs text-ink-500">{b.user.email}</div>
+                  <div className="text-xs text-ink-500">
+                    {b.user.email}
+                    {b.user.phone && (
+                      <>
+                        {" · "}
+                        <a href={`tel:${b.user.phone}`} className="text-brand-600 hover:underline">
+                          {b.user.phone}
+                        </a>
+                      </>
+                    )}
+                  </div>
                   {b.staffMode && (
                     <div className="text-xs font-medium text-brand-700">
                       {b.staffMode === "GIFT" ? "🎁 Gift" : "Exception — used their membership"}
                       {b.staffNote ? `: ${b.staffNote}` : ""}
                     </div>
                   )}
+                  <RosterChecks
+                    kind="member"
+                    id={b.id}
+                    firstClass={prior.get(`m${b.id}`) === 0}
+                    priorClasses={prior.get(`m${b.id}`) ?? 0}
+                    reachedOutAt={b.reachedOutAt?.toISOString() ?? null}
+                  />
                 </div>
                 <div className="flex items-center gap-3">
                   <AttendanceControls bookingId={b.id} status={b.status} />
@@ -202,7 +262,7 @@ export default async function RosterPage({
               return (
                 <li
                   key={g.id}
-                  className="flex items-center justify-between gap-3 py-3"
+                  className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                 >
                   <div className="min-w-0">
                     <div className="font-medium">
@@ -217,6 +277,13 @@ export default async function RosterPage({
                       {gift ? "gifted by" : "guest of"} {g.host.firstName}{" "}
                       {g.host.lastName}
                     </div>
+                    <RosterChecks
+                      kind="guest"
+                      id={g.id}
+                      firstClass={prior.get(`g${g.id}`) === 0}
+                      priorClasses={prior.get(`g${g.id}`) ?? 0}
+                      reachedOutAt={g.reachedOutAt?.toISOString() ?? null}
+                    />
                   </div>
                   <GuestCancelButton id={g.id} />
                 </li>
