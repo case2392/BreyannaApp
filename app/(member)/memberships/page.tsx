@@ -7,6 +7,8 @@ import { giftDiscountFor, qrDiscountMonths } from "@/lib/qrDiscount";
 import { withGiftPrice } from "@/lib/giftTypes";
 import { continuePlansQuery, getIntroSettings, introEligible, introWindow } from "@/lib/intro";
 import { IntroManager, IntroOfferFlow } from "@/components/IntroOffer";
+import { UpgradeButton } from "@/components/UpgradeButton";
+import { isUpgrade, upgradeFrom } from "@/lib/upgrade";
 import { PriceTag } from "@/components/PriceTag";
 import { studioNow } from "@/lib/time";
 import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
@@ -31,7 +33,7 @@ const kindLabel: Record<string, string> = {
 export default async function MembershipsPage({
   searchParams,
 }: {
-  searchParams: { status?: string; session_id?: string; offer?: string };
+  searchParams: { status?: string; session_id?: string; offer?: string; upgraded?: string };
 }) {
   const user = (await getCurrentUser())!;
   const realNow = new Date();
@@ -79,6 +81,9 @@ export default async function MembershipsPage({
   const offers = await openOffersFor(user.id);
   // A "% off membership" gift card they claimed (QR page), not used yet.
   const [giftCard, giftMonths] = await Promise.all([giftDiscountFor(user.id), qrDiscountMonths()]);
+  // Their monthly membership, for "Upgrade" on the plans above it.
+  const upgradeBase = await upgradeFrom(user.id);
+
   // The 2-week intro: running now, or a claimed card waiting to be started.
   const [activeIntro, introCard, introSettings, continuePlans] = await Promise.all([
     prisma.introOffer.findFirst({
@@ -122,6 +127,13 @@ export default async function MembershipsPage({
         Your active plans and everything available at the studio.
       </p>
 
+      {searchParams.upgraded && upgradeBase && (
+        <div className="mb-6 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800" role="status">
+          🎉 <b>You&apos;re now on {upgradeBase.plan.name}!</b> It starts today, and{" "}
+          {money(upgradeBase.rate)}/month begins on your usual renewal date, {shortDate(upgradeBase.expiresAt)}.
+          Thank you for growing with us — we&apos;re so grateful you&apos;re here! 🤍
+        </div>
+      )}
       {searchParams.status === "intro" && (
         <div className="mb-6 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
           🎉 <b>Your 2 weeks have started!</b> Unlimited classes and sauna are all yours — book your first
@@ -507,7 +519,17 @@ export default async function MembershipsPage({
                     action={
                       // Monthly plans can't be doubled up; singles and packs can
                       // be bought again (credits add up).
-                      activePlanIds.has(p.id) && p.kind === "UNLIMITED" ? (
+                      upgradeBase && isUpgrade({ planId: upgradeBase.planId, rate: upgradeBase.rate, restrictedClass: upgradeBase.plan.restrictedClass }, p) ? (
+                        <UpgradeButton
+                          membershipId={upgradeBase.id}
+                          planId={p.id}
+                          planName={p.name}
+                          fromName={upgradeBase.plan.name}
+                          todayCents={p.priceCents - upgradeBase.rate}
+                          monthlyCents={p.priceCents}
+                          renewsLabel={shortDate(upgradeBase.expiresAt)}
+                        />
+                      ) : activePlanIds.has(p.id) && p.kind === "UNLIMITED" ? (
                         <button
                           disabled
                           className="w-full cursor-not-allowed rounded-full bg-ink-100 px-3 py-2 text-xs font-semibold text-ink-500 sm:text-sm"

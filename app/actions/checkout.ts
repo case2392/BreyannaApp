@@ -12,6 +12,7 @@ import { markOfferUsed, usableOffer } from "@/lib/offers";
 import { giftDiscountFor, markGiftDiscountUsed, qrDiscountMonths } from "@/lib/qrDiscount";
 import { withGiftPrice } from "@/lib/giftTypes";
 import { studioNow } from "@/lib/time";
+import { upgradeMembership } from "@/lib/upgrade";
 import { notifyStudio } from "@/lib/notify";
 
 function siteOrigin(): string {
@@ -285,4 +286,19 @@ export async function pauseMembership(membershipId: string, months: number, reas
 
   revalidatePath("/memberships");
   return { ok: true, from: fmtDay(from), until: fmtDay(until) };
+}
+
+// Upgrade their monthly membership: the difference today, the new monthly
+// price from their usual renewal date (see lib/upgrade.ts).
+export async function upgradeMyMembership(membershipId: string, newPlanId: string) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, error: "Please sign in." };
+  const res = await upgradeMembership(user.id, membershipId, newPlanId);
+  if (res.ok) {
+    revalidatePath("/memberships");
+    revalidatePath("/account");
+    revalidatePath("/schedule");
+    revalidatePath("/sauna");
+  }
+  return res;
 }
