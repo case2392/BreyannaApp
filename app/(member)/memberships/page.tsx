@@ -5,6 +5,8 @@ import { shortDate, planPerks, planBullets, money } from "@/lib/format";
 import { openOffersFor } from "@/lib/offers";
 import { giftDiscountFor, qrDiscountMonths } from "@/lib/qrDiscount";
 import { withGiftPrice } from "@/lib/giftTypes";
+import { continuePlansQuery, getIntroSettings, introEligible } from "@/lib/intro";
+import { IntroManager, IntroOfferFlow } from "@/components/IntroOffer";
 import { PriceTag } from "@/components/PriceTag";
 import { studioNow } from "@/lib/time";
 import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
@@ -77,6 +79,35 @@ export default async function MembershipsPage({
   const offers = await openOffersFor(user.id);
   // A "% off membership" gift card they claimed (QR page), not used yet.
   const [giftCard, giftMonths] = await Promise.all([giftDiscountFor(user.id), qrDiscountMonths()]);
+  // The 2-week intro: running now, or a claimed card waiting to be started.
+  const [activeIntro, introCard, introSettings, continuePlans] = await Promise.all([
+    prisma.introOffer.findFirst({
+      where: { userId: user.id, status: { in: ["ACTIVE", "PAYMENT_FAILED"] } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.giftCode.findFirst({
+      where: {
+        memberId: user.id,
+        giftType: "INTRO",
+        redeemedAt: { gt: new Date(Date.now() - 60 * 24 * 3600e3) },
+      },
+      orderBy: { redeemedAt: "desc" },
+    }),
+    getIntroSettings(),
+    continuePlansQuery(),
+  ]);
+  const introCardUsed = introCard ? (await prisma.introOffer.count({ where: { giftCodeId: introCard.id } })) > 0 : true;
+  const introWaiting = introCard && !introCardUsed && !activeIntro ? await introEligible(user.id) : null;
+  const introPlan = introSettings.introPlanId
+    ? await prisma.membershipPlan.findUnique({ where: { id: introSettings.introPlanId }, select: { name: true } })
+    : null;
+  const introOptions = continuePlans.map((p) => ({
+    id: p.id,
+    name: p.name,
+    priceCents: p.priceCents,
+    description: p.description,
+    badge: p.badge,
+  }));
   const offerLinkMissing =
     Boolean(searchParams.offer) && !offers.some((o) => o.id === searchParams.offer);
   // Sale comparisons use the studio's clock (sale dates are studio dates).
@@ -91,6 +122,42 @@ export default async function MembershipsPage({
         Your active plans and everything available at the studio.
       </p>
 
+      {searchParams.status === "intro" && (
+        <div className="mb-6 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+          🎉 <b>Your 2 weeks have started!</b> Unlimited classes and sauna are all yours — book your first
+          class on the Schedule. We&apos;ve emailed you the details. Welcome to Dwell! 🤍
+        </div>
+      )}
+      {activeIntro && (
+        <IntroManager
+          endsAtIso={activeIntro.endsAt.toISOString()}
+          continuing={activeIntro.continuing}
+          planId={activeIntro.continuePlanId}
+          plans={introOptions}
+          introPlanName={introPlan?.name ?? "Dwell Collective"}
+          status={activeIntro.status}
+        />
+      )}
+      {introCard && introWaiting && (
+        introWaiting.ok ? (
+          <div className="mb-8">
+            <IntroOfferFlow
+              mode="member"
+              claimId={introCard.id}
+              plans={introOptions}
+              introPlanName={introPlan?.name ?? "Dwell Collective"}
+              introPlanId={introSettings.introPlanId}
+              priceCents={introSettings.priceCents}
+              days={introSettings.days}
+              needsPassword={false}
+            />
+          </div>
+        ) : (
+          <div className="mb-6 rounded-xl border border-ink-200 bg-white px-4 py-3 text-sm text-ink-700">
+            {introWaiting.reason} Questions? Just reach out — we&apos;re happy to help.
+          </div>
+        )
+      )}
       {searchParams.status === "success" && (
         <div className="mb-6 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
           Thank you! Your purchase is confirmed — you&apos;re all set to book.
@@ -295,7 +362,15 @@ export default async function MembershipsPage({
                     )}
                   </div>
                   <div className="text-right text-xs text-ink-500">
-                    {m.source === "GIFT" && !m.stripeSubscriptionId
+                    {m.source === "INTRO"
+                      ? (
+                        <>
+                          2-week intro
+                          <br />
+                          ends {shortDate(m.expiresAt)}
+                        </>
+                      )
+                      : m.source === "GIFT" && !m.stripeSubscriptionId
                       ? "Gifted 🤍"
                       : m.source === "COMP" && !m.stripeSubscriptionId
                       ? "Complimentary"

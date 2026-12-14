@@ -5,6 +5,7 @@ import { dayLabel, timeLabel } from "@/lib/format";
 import { studioNow } from "@/lib/time";
 import { ensureAutomations } from "@/lib/automations";
 import { getSaunaSettings } from "@/lib/sauna";
+import { runIntroUpkeep } from "@/lib/intro";
 import { dayLabelLong, clockLabel } from "@/lib/saunaShared";
 
 // Sends "class reminder" automations for classes happening tomorrow.
@@ -85,9 +86,13 @@ export async function GET(request: Request) {
     saunaProcessed++;
   }
 
+  // 2-week intros: reminders before they end + wrapping up finished ones.
+  const intro = await runIntroUpkeep().catch(() => ({ reminded: 0 }));
+
   return NextResponse.json({
     ok: true,
     remindersProcessed: processed,
     saunaRemindersProcessed: saunaProcessed,
+    introRemindersSent: intro.reminded,
   });
 }

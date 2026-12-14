@@ -12,6 +12,7 @@ import {
   smoothSaunaLadder,
   renameFoundingToAdultUnlimited,
   ensureCollectiveSauna,
+  ensureCollectiveAllClasses,
   applyPackForBoth,
   applySinglesCombined,
   createBundlePlans,
@@ -38,6 +39,7 @@ export async function applySaunaIncludedDefaults() {
   // Last: renames Founding (the steps above look it up by its old name).
   await renameFoundingToAdultUnlimited();
   await ensureCollectiveSauna();
+  await ensureCollectiveAllClasses();
   try {
     const done = await prisma.appSetting.findUnique({ where: { key: FLAG } });
     if (done) return;

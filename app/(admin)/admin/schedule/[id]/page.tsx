@@ -13,6 +13,7 @@ import { EditSessionForm } from "@/components/admin/EditSessionForm";
 import { SessionNotes } from "@/components/admin/SessionNotes";
 import { CopyInviteLink } from "@/components/admin/CopyInviteLink";
 import { RosterChecks } from "@/components/admin/RosterChecks";
+import { introDateLabel } from "@/lib/intro";
 
 export const dynamic = "force-dynamic";
 
@@ -107,6 +108,12 @@ export default async function RosterPage({
   };
   const prior = new Map(people.map((x) => [x.key, priorFor(x)]));
   const firstTimers = people.filter((x) => prior.get(x.key) === 0).length;
+  // People on their 2-week intro.
+  const intros = await prisma.introOffer.findMany({
+    where: { userId: { in: confirmed.map((b) => b.userId) }, status: "ACTIVE" },
+    select: { userId: true, endsAt: true, continuing: true },
+  });
+  const introBy = new Map(intros.map((i) => [i.userId, i]));
 
   // Naive wall-clock date/time strings for the edit form (match how times are
   // stored — see lib/time.ts).
@@ -212,6 +219,15 @@ export default async function RosterPage({
                 <div>
                   <div className="font-medium">
                     {b.user.firstName} {b.user.lastName}
+                    {introBy.get(b.userId) && (
+                      <Link
+                        href="/admin/intro-offers"
+                        className="badge ml-2 bg-brand-100 align-middle text-brand-800"
+                        title={introBy.get(b.userId)!.continuing ? "Continuing after the intro" : "Not continuing after the intro"}
+                      >
+                        Intro · ends {introDateLabel(introBy.get(b.userId)!.endsAt).replace(/^\w+, /, "")}
+                      </Link>
+                    )}
                   </div>
                   <div className="text-xs text-ink-500">
                     {b.user.email}

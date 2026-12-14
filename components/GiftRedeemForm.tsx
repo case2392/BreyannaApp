@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { redeemGiftCode, qrPrepareCheckout, qrAskQuestion } from "@/app/actions/qrgifts";
 import { withGiftPrice } from "@/lib/giftTypes";
+import { IntroOfferFlow, type IntroPlanOption } from "@/components/IntroOffer";
 import { startCheckout } from "@/app/actions/checkout";
 import { activeSocialLinks } from "@/lib/social";
 import { PlanCard, groupPlans, soonestSaleEnd, type PlanCardPlan } from "@/components/PlanCard";
@@ -15,8 +16,17 @@ export function GiftRedeemForm({
   now,
   loggedIn,
   discountMonths,
+  intro,
 }: {
   token: string;
+  // The 2-week intro (for "Intro offer" cards).
+  intro: {
+    priceCents: number;
+    days: number;
+    introPlanId: string | null;
+    introPlanName: string;
+    plans: IntroPlanOption[];
+  };
   // Memberships, class packs and sauna bundles they can buy right away.
   plans: PlanCardPlan[];
   now: Date;
@@ -34,6 +44,9 @@ export function GiftRedeemForm({
     gift: string | null;
     claimId: string;
     percentOff: number | null;
+    giftType: string | null;
+    introOk: boolean;
+    introReason?: string;
   } | null>(null);
   const [pending, start] = useTransition();
 
@@ -52,7 +65,14 @@ export function GiftRedeemForm({
         setError(res.error);
         return;
       }
-      setDone({ gift: res.gift, claimId: res.claimId, percentOff: res.percentOff });
+      setDone({
+        gift: res.gift,
+        claimId: res.claimId,
+        percentOff: res.percentOff,
+        giftType: res.giftType,
+        introOk: res.introOk,
+        introReason: res.introReason,
+      });
     });
   }
 
@@ -66,7 +86,22 @@ export function GiftRedeemForm({
         <h2 className="mt-3 text-2xl font-semibold">
           Thank you, {firstName.trim()}!
         </h2>
-        {done.percentOff ? (
+        {done.giftType === "INTRO" ? (
+          <p className="mt-3 leading-relaxed text-ink-700">
+            {done.introOk ? (
+              <>
+                Your <b>in-studio intro offer</b> is ready — {intro.days === 14 ? "2 weeks" : `${intro.days} days`} of
+                unlimited classes and sauna for just ${(intro.priceCents / 100).toFixed(0)}. Start right
+                below. We can&apos;t wait to meet you!
+              </>
+            ) : (
+              <>
+                {done.introReason} We&apos;d still love to help you find the right fit — see our
+                memberships below, or send us a note.
+              </>
+            )}
+          </p>
+        ) : done.percentOff ? (
           <p className="mt-3 leading-relaxed text-ink-700">
             Your <b>{done.percentOff}% off</b> is ready to use — we&apos;ve already taken it off
             the prices below
@@ -87,8 +122,8 @@ export function GiftRedeemForm({
         )}
         <div className="mt-6 flex flex-col items-center gap-2 text-sm">
           {plans.length > 0 && (
-            <a href="#qr-plans" className="btn-primary px-6">
-              See memberships &amp; pricing ↓
+            <a href={done.giftType === "INTRO" && done.introOk ? "#intro" : "#qr-plans"} className="btn-primary px-6">
+              {done.giftType === "INTRO" && done.introOk ? "Start my 2 weeks ↓" : "See memberships & pricing ↓"}
             </a>
           )}
           <Link href="/" className={plans.length > 0 ? "btn-secondary px-6" : "btn-primary px-6"}>
@@ -115,6 +150,19 @@ export function GiftRedeemForm({
           </div>
         </div>
       </div>
+      {done.giftType === "INTRO" && done.introOk ? (
+        <IntroOfferFlow
+          mode="qr"
+          token={token}
+          claimId={done.claimId}
+          plans={intro.plans}
+          introPlanName={intro.introPlanName}
+          introPlanId={intro.introPlanId}
+          priceCents={intro.priceCents}
+          days={intro.days}
+          needsPassword={!loggedIn}
+        />
+      ) : (
       <QrPlans
         token={token}
         claimId={done.claimId}
@@ -124,6 +172,7 @@ export function GiftRedeemForm({
         percentOff={done.percentOff}
         discountMonths={discountMonths}
       />
+      )}
       <QrQuestions token={token} claimId={done.claimId} plans={plans} />
       </>
     );

@@ -145,6 +145,12 @@ export async function finalizeCheckoutSession(
       session.payment_status === "paid" || session.status === "complete";
     if (!paid) return false;
     if (session.metadata?.userId !== userId) return false;
+    // 2-week intro: starts the intro, not the membership.
+    if (session.metadata?.kind === "intro") {
+      const { activateIntroFromCheckout } = await import("./intro");
+      await activateIntroFromCheckout(session as any);
+      return true;
+    }
 
     const planId = session.metadata?.planId;
     if (!planId) return false;

@@ -398,3 +398,37 @@ export async function ensureCollectiveSauna() {
     // Never block a page over this.
   }
 }
+
+// Dec 2026: Dwell Collective is "everything unlimited" — make sure it can book
+// every class (and therefore so can the 2-week intro, which gives Dwell
+// Collective). Adds it to each class's "which plans can book" checklist where
+// it's missing. Once; the studio can still change checklists afterwards.
+const COLLECTIVE_CLASSES_FLAG = "collectiveAllClassesDec2026";
+export async function ensureCollectiveAllClasses() {
+  try {
+    if (await prisma.appSetting.findUnique({ where: { key: COLLECTIVE_CLASSES_FLAG } })) return;
+    const plans = await prisma.membershipPlan.findMany({
+      where: { category: "CLASS", kind: "UNLIMITED", requiresPlanIds: null, name: { contains: "collective", mode: "insensitive" } },
+      select: { id: true },
+    });
+    let updated = 0;
+    if (plans.length > 0) {
+      const types = await prisma.classType.findMany({
+        where: { allowedPlanIds: { not: null } },
+        select: { id: true, allowedPlanIds: true },
+      });
+      for (const t of types) {
+        const ids = (t.allowedPlanIds ?? "").split(",").filter(Boolean);
+        const missing = plans.map((p) => p.id).filter((id) => !ids.includes(id));
+        if (missing.length === 0) continue;
+        await prisma.classType.update({ where: { id: t.id }, data: { allowedPlanIds: [...ids, ...missing].join(",") } });
+        updated++;
+      }
+    }
+    await prisma.appSetting.create({
+      data: { key: COLLECTIVE_CLASSES_FLAG, value: JSON.stringify({ at: new Date().toISOString(), classesUpdated: updated }) },
+    });
+  } catch {
+    // Never block a page over this.
+  }
+}

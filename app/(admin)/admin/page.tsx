@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getIntroSettings, runIntroUpkeep } from "@/lib/intro";
 import { prisma } from "@/lib/db";
 import { money, timeLabel, dayLabel, capacityLimited } from "@/lib/format";
 import { studioNow } from "@/lib/time";
@@ -103,12 +104,38 @@ export default async function AdminDashboard() {
 
   const revenue = revenueAgg._sum.pricePaidCents ?? 0;
 
+  // Intro offers ending soon — a reminder to reach out.
+  await runIntroUpkeep();
+  const introSettings = await getIntroSettings();
+  const introsToReach = await prisma.introOffer.findMany({
+    where: {
+      status: { in: ["ACTIVE", "PAYMENT_FAILED"] },
+      reachedOutAt: null,
+      endsAt: { lte: new Date(Date.now() + introSettings.reminderDays * 24 * 3600e3) },
+    },
+    include: { user: { select: { firstName: true, lastName: true } } },
+    orderBy: { endsAt: "asc" },
+  });
+
   return (
     <div>
       <h1 className="mb-1 text-2xl font-bold">Dashboard</h1>
       <p className="mb-6 text-sm text-ink-500">
         {dayLabel(now)} — here&apos;s how the studio is doing.
       </p>
+
+      {introsToReach.length > 0 && (
+        <Link
+          href="/admin/intro-offers"
+          className="mb-6 block rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-ink-800 transition hover:border-amber-400"
+        >
+          <b>⏰ Reach out:</b> {introsToReach.length} intro{introsToReach.length === 1 ? "" : "s"} ending in the
+          next {introSettings.reminderDays} days —{" "}
+          {introsToReach.slice(0, 4).map((i) => `${i.user.firstName} ${i.user.lastName}`).join(", ")}
+          {introsToReach.length > 4 ? ` +${introsToReach.length - 4} more` : ""}.{" "}
+          <span className="font-semibold text-brand-700">Open the list →</span>
+        </Link>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Total members" value={String(memberCount)} />

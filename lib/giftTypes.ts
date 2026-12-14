@@ -9,6 +9,7 @@ export const GIFT_TYPES = [
   { key: "GUEST_PASS", label: "Free guest pass", amount: null },
   { key: "MERCH_DISCOUNT", label: "% off merch", amount: "percent" },
   { key: "MEMBERSHIP_DISCOUNT", label: "% off membership", amount: "percent" },
+  { key: "INTRO", label: "Intro offer (2 weeks of Dwell Collective)", amount: null },
   { key: "OTHER", label: "Other", amount: null },
 ] as const;
 
@@ -39,7 +40,9 @@ export function buildGiftLabel(
         type,
         label: `${amount}% off ${type === "MERCH_DISCOUNT" ? "merch" : "membership"}`,
       };
-    case "OTHER": {
+    case "INTRO":
+      return { type, label: "2-week intro offer" };
+        case "OTHER": {
       const label = custom.trim().slice(0, 120);
       if (!label) return { error: "Describe what these codes are for." };
       return { type, label };

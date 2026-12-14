@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { studioNow } from "@/lib/time";
 import { qrDiscountMonths } from "@/lib/qrDiscount";
+import { continuePlansQuery, getIntroSettings } from "@/lib/intro";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -24,14 +25,19 @@ export default async function QrGiftWelcomePage({
   // What they can sign up for right after: every unlimited membership, class
   // pack and sauna bundle the public can buy (sale prices shown next to the
   // full price, just like the Plans page). Member-only add-ons aren't shown.
-  const [plans, me, discountMonths] = await Promise.all([
+  const [plans, me, discountMonths, introSettings, continuePlans] = await Promise.all([
     prisma.membershipPlan.findMany({
       where: { active: true, requiresPlanIds: null, kind: { in: ["UNLIMITED", "PACK"] } },
       orderBy: { priceCents: "asc" },
     }),
     getCurrentUser(),
     qrDiscountMonths(),
+    getIntroSettings(),
+    continuePlansQuery(),
   ]);
+  const introPlan = introSettings.introPlanId
+    ? await prisma.membershipPlan.findUnique({ where: { id: introSettings.introPlanId }, select: { name: true } })
+    : null;
 
   return (
     <main
@@ -60,6 +66,19 @@ export default async function QrGiftWelcomePage({
           now={studioNow()}
           loggedIn={Boolean(me)}
           discountMonths={discountMonths}
+          intro={{
+            priceCents: introSettings.priceCents,
+            days: introSettings.days,
+            introPlanId: introSettings.introPlanId,
+            introPlanName: introPlan?.name ?? "Dwell Collective",
+            plans: continuePlans.map((p) => ({
+              id: p.id,
+              name: p.name,
+              priceCents: p.priceCents,
+              description: p.description,
+              badge: p.badge,
+            })),
+          }}
         />
       </div>
     </main>

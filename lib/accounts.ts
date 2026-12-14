@@ -176,6 +176,7 @@ export async function mergeAccounts(keepId: string, mergeId: string) {
     await tx.eventOrder.updateMany({ where: { buyerUserId: mergeId }, data: { buyerUserId: keepId } });
     await tx.giftCode.updateMany({ where: { memberId: mergeId }, data: { memberId: keepId } });
     await tx.memberOffer.updateMany({ where: { userId: mergeId }, data: { userId: keepId } });
+    await tx.introOffer.updateMany({ where: { userId: mergeId }, data: { userId: keepId } });
     // Keep every email address: the duplicate's emails stay on this account
     // (they can still sign in with them) until the right one is confirmed.
     await tx.userEmail.updateMany({ where: { userId: mergeId }, data: { userId: keepId } });

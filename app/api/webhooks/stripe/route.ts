@@ -5,6 +5,7 @@ import { stripe, STRIPE_WEBHOOK_SECRET } from "@/lib/stripe";
 import { markOfferUsed } from "@/lib/offers";
 import { markGiftDiscountUsed } from "@/lib/qrDiscount";
 import { grantMembership } from "@/lib/membership";
+import { activateIntroFromCheckout, convertIntro, introPaymentFailed, introSubscriptionEnded } from "@/lib/intro";
 import { fulfillEventOrder } from "@/app/actions/events";
 import { fulfillClassGift } from "@/app/actions/gift";
 import { notifyStudio } from "@/lib/notify";
@@ -139,6 +140,12 @@ export async function POST(request: Request) {
           break;
         }
 
+        // 2-week intro offer: start the intro (the membership starts later).
+        if (session.metadata?.kind === "intro") {
+          await activateIntroFromCheckout(session as any);
+          break;
+        }
+
         // Gifted single-class spot.
         if (session.metadata?.kind === "class_gift") {
           await fulfillClassGift(
@@ -255,6 +262,19 @@ export async function POST(request: Request) {
           inv.lines?.data?.[0]?.parent?.subscription_item_details?.subscription ??
           null;
 
+        // The first charge after a 2-week intro: start their membership.
+        if (subId) {
+          const periodEndTs = inv.lines?.data?.[0]?.period?.end;
+          if (
+            await convertIntro(
+              subId,
+              periodEndTs ? new Date(periodEndTs * 1000) : undefined,
+              invoice.amount_paid ?? null
+            )
+          )
+            break;
+        }
+
         if (subId) {
           // 1) Direct match: a membership already linked to this subscription.
           let membership = await prisma.membership.findUnique({
@@ -342,6 +362,7 @@ export async function POST(request: Request) {
         const invoice = event.data.object as Stripe.Invoice;
         const subId = invoiceSubscriptionId(invoice);
         if (!subId) break;
+        if (await introPaymentFailed(subId)) break;
         const membership = await prisma.membership.findUnique({
           where: { stripeSubscriptionId: subId },
           include: { plan: true, user: true },
@@ -422,6 +443,7 @@ export async function POST(request: Request) {
       // Subscription fully cancelled — stop auto-renew (membership runs out its term).
       case "customer.subscription.deleted": {
         const sub = event.data.object as Stripe.Subscription;
+        await introSubscriptionEnded(sub.id);
         const m = await prisma.membership.findUnique({
           where: { stripeSubscriptionId: sub.id },
           include: { user: true, plan: true },

@@ -49,6 +49,7 @@ model User {
   saunaWaiverAt DateTime?
   // Signed sauna liability waivers (latest first is the one on file).
   saunaWaivers  SaunaWaiver[]
+  introOffers   IntroOffer[]
   // Classes this user teaches (when they are an instructor)
   instructor  Instructor?
 }
@@ -686,4 +687,38 @@ model GiftCode {
 model AppSetting {
   key   String @id
   value String
+}
+
+// A 2-week intro (e.g. Dwell Collective for $40, from an in-studio QR card).
+// They get the intro plan right away; their chosen membership starts on
+// endsAt and Stripe charges the card they paid with (a subscription with a
+// trial until endsAt). They can switch the plan or choose not to continue
+// before then.
+model IntroOffer {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  giftCodeId           String?
+  // The intro access (a Membership on the intro plan that ends at endsAt).
+  introMembershipId    String?
+  introPlanId          String
+  // What starts after the intro, and whether they're continuing.
+  continuePlanId       String
+  continuing           Boolean   @default(true)
+  stripeSubscriptionId String?   @unique
+  stripeCheckoutId     String?   @unique
+  pricePaidCents       Int
+  startsAt             DateTime  @default(now())
+  endsAt               DateTime
+  // "ACTIVE" | "CONVERTED" (membership started) | "ENDED" (didn't continue)
+  // | "PAYMENT_FAILED"
+  status               String    @default("ACTIVE")
+  convertedAt          DateTime?
+  // Reminder email sent (N days before endsAt), and staff follow-up.
+  reminderSentAt       DateTime?
+  reachedOutAt         DateTime?
+  createdAt            DateTime  @default(now())
+
+  @@index([userId])
+  @@index([status, endsAt])
 }

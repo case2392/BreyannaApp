@@ -41,6 +41,7 @@ export default async function AdminLayout({
       <NavLink href="/admin/messages" label="Messages" icon={<MegaphoneIcon className="h-4 w-4" />} />
       <NavLink href="/admin/sponsorships" label="Sponsor a Sister" icon={<HeartIcon className="h-4 w-4" />} />
       <NavLink href="/admin/qr-gifts" label="QR Code Gift Recipients" icon={<CardIcon className="h-4 w-4" />} />
+      <NavLink href="/admin/intro-offers" label="Intro offers" icon={<TicketIcon className="h-4 w-4" />} />
     </>
   );
 

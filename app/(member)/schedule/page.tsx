@@ -20,6 +20,7 @@ import { studioNow } from "@/lib/time";
 import { activeSale } from "@/lib/sale";
 import { memberExtrasFor } from "@/lib/offers";
 import { MemberExtrasPanel } from "@/components/MemberExtras";
+import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
 import { ensureFreeWeekRefunds, freeWeekOver, freeWeekRange, getFreeWeek, inFreeWeek, type FreeWeek } from "@/lib/freeWeek";
 
 export const dynamic = "force-dynamic";
@@ -299,6 +300,7 @@ export default async function SchedulePage({
 }) {
   const user = (await getCurrentUser())!;
   await ensureFreeWeekRefunds();
+  await applySaunaIncludedDefaults();
   const [extras, freeWeek] = await Promise.all([memberExtrasFor(user.id), getFreeWeek()]);
   const now = studioNow();
 

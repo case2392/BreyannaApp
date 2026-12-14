@@ -14,6 +14,7 @@ import {
 } from "@/lib/giftCodes";
 import { buildGiftLabel, giftPercentOff, giftPhrase } from "@/lib/giftTypes";
 import { setQrDiscountMonths } from "@/lib/qrDiscount";
+import { introEligible } from "@/lib/intro";
 import { money } from "@/lib/format";
 import { findExistingAccount } from "@/lib/accounts";
 
@@ -46,7 +47,16 @@ export async function redeemGiftCode(
     code: string;
   }
 ): Promise<
-  | { ok: true; gift: string | null; claimId: string; percentOff: number | null }
+  | {
+      ok: true;
+      gift: string | null;
+      claimId: string;
+      percentOff: number | null;
+      giftType: string | null;
+      // Intro cards: whether this person can use it (new clients only).
+      introOk: boolean;
+      introReason?: string;
+    }
   | { ok: false; error: string }
 > {
   if (!(await isValidGiftPageToken(token)))
@@ -93,11 +103,26 @@ export async function redeemGiftCode(
       `.\nPhone: ${phone}\nEmail: ${email}\n\nSee CRM → QR Code Gift Recipients to set up their account and gift.`
   );
   revalidatePath("/admin/qr-gifts");
+  let introOk = true;
+  let introReason: string | undefined;
+  if (found.giftType === "INTRO") {
+    const existing = await findExistingAccount({ email, phone });
+    if (existing) {
+      const e = await introEligible(existing.user.id);
+      if (!e.ok) {
+        introOk = false;
+        introReason = e.reason;
+      }
+    }
+  }
   return {
     ok: true,
     gift: giftPhrase(found.giftType, found.gift),
     claimId: found.id,
     percentOff: giftPercentOff(found.giftType, found.gift),
+    giftType: found.giftType,
+    introOk,
+    introReason,
   };
 }
 
