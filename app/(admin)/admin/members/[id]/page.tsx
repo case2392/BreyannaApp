@@ -118,6 +118,10 @@ export default async function MemberDetailPage({
     (mm) => mm.status === "ACTIVE" && mm.expiresAt > now
   );
   const guestPassesAvailable = availableGuestPasses(activeMems);
+  // Two monthly class memberships at once is almost always a mistake.
+  const monthlyActive = activeMems.filter(
+    (mm) => mm.plan.category === "CLASS" && mm.plan.kind === "UNLIMITED" && !mm.plan.requiresPlanIds && mm.source !== "INTRO"
+  );
   // Lifetime spend: the real total from Stripe (initial + every renewal +
   // events + donations by this customer). Falls back to what's stored locally
   // if Stripe isn't available or they have no Stripe customer yet.
@@ -214,6 +218,13 @@ export default async function MemberDetailPage({
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <div>
           <h2 className="mb-3 font-semibold">Memberships</h2>
+          {monthlyActive.length > 1 && (
+            <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-ink-800">
+              ⚠ <b>{monthlyActive.length} monthly memberships at once</b> (
+              {monthlyActive.map((m) => m.plan.name).join(" + ")}) — they may have bought a new plan instead of
+              upgrading. Check Stripe for a double charge and remove the one they don&apos;t need.
+            </div>
+          )}
           <div className="card mb-3 p-4">
             <GrantMembership userId={member.id} plans={plans} />
           </div>

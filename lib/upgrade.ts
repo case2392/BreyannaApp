@@ -8,6 +8,74 @@ import { stripe, stripeEnabled } from "./stripe";
 import { notifyStudio } from "./notify";
 import { sendEmail } from "./messaging";
 import { money, shortDate } from "./format";
+import { stripeMonthlyRate } from "./stripeRate";
+
+// Their current monthly class membership (any kind of payment), not an add-on
+// — used to stop a second monthly membership being bought by mistake.
+export async function currentMonthly(userId: string) {
+  const now = new Date();
+  const list = await prisma.membership.findMany({
+    where: {
+      userId,
+      status: { in: ["ACTIVE", "PAST_DUE"] },
+      OR: [{ expiresAt: { gt: now } }, { pausedUntil: { gt: now } }],
+      plan: { category: "CLASS", kind: "UNLIMITED", requiresPlanIds: null },
+    },
+    include: { plan: true },
+    orderBy: { expiresAt: "desc" },
+  });
+  // A 2-week intro counts too (its membership continues automatically).
+  return list.find((m) => m.source !== "INTRO") ?? list[0] ?? null;
+}
+
+// Memberships from before the website (or set up by hand) may be billed by a
+// Stripe subscription the site doesn't know about yet. Find it by their
+// Stripe customer (or email) and link it — then upgrades work.
+export async function linkStripeSubscription(userId: string) {
+  if (!stripeEnabled()) return;
+  const m = await currentMonthly(userId);
+  if (!m || m.source === "INTRO" || m.stripeSubscriptionId) return;
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) return;
+  try {
+    let customerIds = user.stripeCustomerId ? [user.stripeCustomerId] : [];
+    if (customerIds.length === 0) {
+      const found = await stripe!.customers.list({ email: user.email, limit: 5 });
+      customerIds = found.data.map((c) => c.id);
+    }
+    const subs = [];
+    for (const c of customerIds) {
+      const list = await stripe!.subscriptions.list({ customer: c, status: "all", limit: 20 });
+      subs.push(...list.data.filter((x) => ["active", "trialing", "past_due"].includes(x.status)));
+    }
+    if (subs.length === 0) return;
+    // Skip subscriptions already linked to something else (other memberships,
+    // intros, Sponsor a Sister donations).
+    const ids = subs.map((x) => x.id);
+    const [usedM, usedI] = await Promise.all([
+      prisma.membership.findMany({ where: { stripeSubscriptionId: { in: ids } }, select: { stripeSubscriptionId: true } }),
+      prisma.introOffer.findMany({ where: { stripeSubscriptionId: { in: ids } }, select: { stripeSubscriptionId: true } }),
+    ]);
+    const used = new Set([...usedM, ...usedI].map((x) => x.stripeSubscriptionId));
+    const free = subs.filter((x) => !used.has(x.id) && x.metadata?.kind !== "donation");
+    if (free.length !== 1) return; // none, or ambiguous — leave it to staff
+    const sub = free[0];
+    const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+    const end = (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end;
+    await prisma.membership.update({
+      where: { id: m.id },
+      data: {
+        stripeSubscriptionId: sub.id,
+        autoRenew: !sub.cancel_at_period_end,
+        customPriceCents: (await stripeMonthlyRate(sub.id)) ?? m.customPriceCents,
+        ...(end ? { expiresAt: new Date(end * 1000) } : {}),
+      },
+    });
+    if (!user.stripeCustomerId) await prisma.user.update({ where: { id: user.id }, data: { stripeCustomerId: customerId } });
+  } catch {
+    // Stripe unavailable — try again next visit.
+  }
+}
 
 // The monthly class membership they'd upgrade from: active, renewing, paid
 // through a Stripe subscription (or any monthly one when Stripe is off), not
@@ -64,6 +132,7 @@ export async function upgradeMembership(
   membershipId: string,
   newPlanId: string
 ): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  await refreshMonthlyFromStripe(userId);
   const current = await upgradeFrom(userId);
   if (!current || current.id !== membershipId)
     return { ok: false, error: "We couldn't find a monthly membership to upgrade — please contact the studio." };
@@ -179,4 +248,41 @@ export async function upgradeMembership(
         `Thank you for growing with us at Dwell — we're so grateful you're here! 🤍\n\nDwell Studio`
     ).catch(() => {});
   return { ok: true, message: `You're now on ${plan.name}! We charged ${money(diff)} today, and ${money(plan.priceCents)}/month starts ${renews}.` };
+}
+
+// Bring their monthly membership up to date from Stripe (renewal date,
+// renewing or not, active or past due) — Stripe is the source of truth, so a
+// missed update can't hide their Upgrade button or let a second membership
+// be bought. Also links a subscription the site doesn't know about yet.
+export async function refreshMonthlyFromStripe(userId: string) {
+  if (!stripeEnabled()) return;
+  await linkStripeSubscription(userId);
+  const subs = await prisma.membership.findMany({
+    where: {
+      userId,
+      stripeSubscriptionId: { not: null },
+      status: { in: ["ACTIVE", "PAST_DUE", "EXPIRED"] },
+      source: { not: "INTRO" },
+      plan: { category: "CLASS", kind: "UNLIMITED", requiresPlanIds: null },
+    },
+  });
+  for (const m of subs) {
+    try {
+      const sub = await stripe!.subscriptions.retrieve(m.stripeSubscriptionId!);
+      const live = ["active", "trialing", "past_due"].includes(sub.status);
+      if (!live) continue;
+      const end = (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end;
+      const paused = Boolean(sub.pause_collection);
+      await prisma.membership.update({
+        where: { id: m.id },
+        data: {
+          status: sub.status === "past_due" ? "PAST_DUE" : "ACTIVE",
+          autoRenew: !sub.cancel_at_period_end && !paused,
+          ...(end && !paused ? { expiresAt: new Date(end * 1000) } : {}),
+        },
+      });
+    } catch {
+      // Stripe unavailable — keep what we have.
+    }
+  }
 }

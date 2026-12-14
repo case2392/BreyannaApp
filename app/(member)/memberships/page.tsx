@@ -7,8 +7,8 @@ import { giftDiscountFor, qrDiscountMonths } from "@/lib/qrDiscount";
 import { withGiftPrice } from "@/lib/giftTypes";
 import { continuePlansQuery, getIntroSettings, introEligible, introWindow } from "@/lib/intro";
 import { IntroManager, IntroOfferFlow } from "@/components/IntroOffer";
-import { UpgradeButton } from "@/components/UpgradeButton";
-import { isUpgrade, upgradeFrom } from "@/lib/upgrade";
+import { PlanChangeRequestButton, UpgradeButton } from "@/components/UpgradeButton";
+import { currentMonthly, isUpgrade, refreshMonthlyFromStripe, upgradeFrom } from "@/lib/upgrade";
 import { PriceTag } from "@/components/PriceTag";
 import { studioNow } from "@/lib/time";
 import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
@@ -81,8 +81,13 @@ export default async function MembershipsPage({
   const offers = await openOffersFor(user.id);
   // A "% off membership" gift card they claimed (QR page), not used yet.
   const [giftCard, giftMonths] = await Promise.all([giftDiscountFor(user.id), qrDiscountMonths()]);
-  // Their monthly membership, for "Upgrade" on the plans above it.
-  const upgradeBase = await upgradeFrom(user.id);
+  // Their monthly membership, for "Upgrade" on the plans above it. Link a
+  // Stripe subscription from before the website first, if there is one.
+  await refreshMonthlyFromStripe(user.id);
+  const [upgradeBase, myMonthly] = await Promise.all([upgradeFrom(user.id), currentMonthly(user.id)]);
+  const monthlyRate = myMonthly ? myMonthly.customPriceCents ?? myMonthly.plan.priceCents : 0;
+  const isMonthlyClass = (p: { category: string; kind: string; requiresPlanIds: string | null }) =>
+    p.category === "CLASS" && p.kind === "UNLIMITED" && !p.requiresPlanIds;
 
   // The 2-week intro: running now, or a claimed card waiting to be started.
   const [activeIntro, introCard, introSettings, continuePlans] = await Promise.all([
@@ -529,6 +534,25 @@ export default async function MembershipsPage({
                           monthlyCents={p.priceCents}
                           renewsLabel={shortDate(upgradeBase.expiresAt)}
                         />
+                      ) : myMonthly && isMonthlyClass(p) && myMonthly.planId !== p.id ? (
+                        myMonthly.source === "INTRO" ? (
+                          <a href="#intro" className="btn-secondary block w-full text-center">
+                            Choose in your intro ↑
+                          </a>
+                        ) : (
+                          // Can't be done automatically (or isn't a step up):
+                          // a request to the studio, never a second purchase.
+                          <PlanChangeRequestButton
+                            planId={p.id}
+                            planName={p.name}
+                            fromName={myMonthly.plan.name}
+                            label={
+                              isUpgrade({ planId: myMonthly.planId, rate: monthlyRate, restrictedClass: myMonthly.plan.restrictedClass }, p)
+                                ? "Upgrade"
+                                : "Switch to this plan"
+                            }
+                          />
+                        )
                       ) : activePlanIds.has(p.id) && p.kind === "UNLIMITED" ? (
                         <button
                           disabled

@@ -117,12 +117,46 @@ export default async function AdminDashboard() {
     orderBy: { endsAt: "asc" },
   });
 
+  // Anyone paying for two monthly class memberships at once (a likely
+  // mistake — e.g. bought a new plan instead of upgrading).
+  const monthlyNow = await prisma.membership.findMany({
+    where: {
+      status: "ACTIVE",
+      expiresAt: { gt: new Date() },
+      source: { notIn: ["INTRO"] },
+      plan: { category: "CLASS", kind: "UNLIMITED", requiresPlanIds: null },
+    },
+    select: { userId: true, user: { select: { id: true, firstName: true, lastName: true } } },
+  });
+  const perUser = new Map<string, { id: string; name: string; n: number }>();
+  for (const m of monthlyNow) {
+    const cur = perUser.get(m.userId) ?? { id: m.user.id, name: `${m.user.firstName} ${m.user.lastName}`, n: 0 };
+    cur.n++;
+    perUser.set(m.userId, cur);
+  }
+  const doubled = Array.from(perUser.values()).filter((x) => x.n > 1);
+
   return (
     <div>
       <h1 className="mb-1 text-2xl font-bold">Dashboard</h1>
       <p className="mb-6 text-sm text-ink-500">
         {dayLabel(now)} — here&apos;s how the studio is doing.
       </p>
+
+      {doubled.length > 0 && (
+        <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-ink-800">
+          <b>⚠ Two monthly memberships:</b>{" "}
+          {doubled.map((d, i) => (
+            <span key={d.id}>
+              {i > 0 ? ", " : ""}
+              <Link href={`/admin/members/${d.id}`} className="font-semibold text-brand-700 underline">
+                {d.name}
+              </Link>
+            </span>
+          ))}{" "}
+          — check for a double charge (they may have meant to upgrade).
+        </div>
+      )}
 
       {introsToReach.length > 0 && (
         <Link

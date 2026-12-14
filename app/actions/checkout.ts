@@ -12,8 +12,10 @@ import { markOfferUsed, usableOffer } from "@/lib/offers";
 import { giftDiscountFor, markGiftDiscountUsed, qrDiscountMonths } from "@/lib/qrDiscount";
 import { withGiftPrice } from "@/lib/giftTypes";
 import { studioNow } from "@/lib/time";
-import { upgradeMembership } from "@/lib/upgrade";
+import { currentMonthly, refreshMonthlyFromStripe, upgradeMembership } from "@/lib/upgrade";
 import { notifyStudio } from "@/lib/notify";
+import { sendEmail } from "@/lib/messaging";
+import { money } from "@/lib/format";
 
 function siteOrigin(): string {
   if (process.env.NEXT_PUBLIC_BASE_URL) return process.env.NEXT_PUBLIC_BASE_URL;
@@ -86,6 +88,23 @@ export async function startCheckout(
     });
     if (!has)
       return { ok: false, error: "This add-on is for members with a qualifying membership." };
+  }
+
+  // Never sell a second monthly class membership by mistake: someone who
+  // already has one upgrades or switches instead (no double charge).
+  if (!offer && plan.category === "CLASS" && plan.kind === "UNLIMITED" && !plan.requiresPlanIds) {
+    await refreshMonthlyFromStripe(user.id);
+    const cm = await currentMonthly(user.id);
+    if (cm)
+      return {
+        ok: false,
+        error:
+          cm.planId === plan.id
+            ? `You already have ${plan.name} — you're all set!`
+            : cm.source === "INTRO"
+            ? `You're on your 2-week intro — choose what continues afterwards in "Your 2-week intro" at the top of your Plans page.`
+            : `You already have ${cm.plan.name}. To change to ${plan.name}, use the Upgrade / Switch button on your Plans page — you won't be charged twice.`,
+      };
   }
 
   // A member's special price replaces any sale.
@@ -301,4 +320,32 @@ export async function upgradeMyMembership(membershipId: string, newPlanId: strin
     revalidatePath("/sauna");
   }
   return res;
+}
+
+// When an upgrade or switch can't be done automatically (e.g. a membership
+// paid by cash or set up by hand): send the studio a request instead of
+// selling a second membership.
+export async function requestPlanChange(planId: string, note?: string) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, error: "Please sign in." };
+  const [plan, cm] = await Promise.all([
+    prisma.membershipPlan.findUnique({ where: { id: planId } }),
+    currentMonthly(user.id),
+  ]);
+  if (!plan) return { ok: false as const, error: "Plan not found." };
+  const from = cm ? `${cm.plan.name} (${money(cm.customPriceCents ?? cm.plan.priceCents)}/mo)` : "no current membership";
+  const clean = (note ?? "").trim().slice(0, 500);
+  await notifyStudio(
+    `Plan change request: ${user.firstName} ${user.lastName} → ${plan.name}`,
+    `${user.firstName} ${user.lastName} (${user.email}${user.phone ? `, ${user.phone}` : ""}) would like to change from ${from} to ${plan.name} (${money(plan.priceCents)}/mo).` +
+      (clean ? `\n\nTheir note: ${clean}` : "") +
+      `\n\nTheir membership couldn't be changed automatically (it isn't billed through the website), so please set it up in the CRM.`
+  );
+  if (user.email)
+    await sendEmail(
+      user.email,
+      `We got your request to switch to ${plan.name}`,
+      `Hi ${user.firstName},\n\nThank you! We've received your request to switch to ${plan.name} and will reach out shortly to get you set up — you won't be charged twice.\n\nDwell Studio`
+    ).catch(() => {});
+  return { ok: true as const };
 }
