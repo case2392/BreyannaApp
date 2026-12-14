@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { studioNow } from "@/lib/time";
 import { qrDiscountMonths } from "@/lib/qrDiscount";
-import { continuePlansQuery, getIntroSettings } from "@/lib/intro";
+import { continuePlansQuery, getIntroSettings, introWindow } from "@/lib/intro";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -71,6 +71,8 @@ export default async function QrGiftWelcomePage({
             days: introSettings.days,
             introPlanId: introSettings.introPlanId,
             introPlanName: introPlan?.name ?? "Dwell Collective",
+            startIso: introWindow(introSettings).startsAt.toISOString(),
+            endIso: introWindow(introSettings).endsAt.toISOString(),
             plans: continuePlans.map((p) => ({
               id: p.id,
               name: p.name,

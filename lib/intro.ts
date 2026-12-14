@@ -14,13 +14,24 @@ import { sendEmail } from "./messaging";
 import { money } from "./format";
 import { grantMembership } from "./membership";
 import { toStudioWallClock } from "./time";
+import { freeWeekOver, getFreeWeek } from "./freeWeek";
 
 export type IntroSettings = {
   priceCents: number;
   days: number;
   introPlanId: string | null;
   reminderDays: number;
+  // Fixed dates (e.g. Grand Opening): anyone who buys through `fixedUntil`
+  // gets fixedStart – fixedEnd (studio dates, both included), whenever they
+  // pay. After that, intros run `days` from the day they pay.
+  fixedStart: string | null;
+  fixedEnd: string | null;
+  fixedUntil: string | null;
 };
+
+// Grand Opening: buy through Mon Dec 21 → intro Mon Dec 21 – Sun Jan 3.
+const GRAND_OPENING = { fixedStart: "2026-12-21", fixedEnd: "2027-01-03", fixedUntil: "2026-12-21" };
+const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 const KEY = "introOffer";
 const DAY = 24 * 3600e3;
@@ -50,7 +61,31 @@ export async function getIntroSettings(): Promise<IntroSettings> {
     days: n(raw.days, 3, 60, 14),
     introPlanId: typeof raw.introPlanId === "string" && raw.introPlanId ? raw.introPlanId : await defaultIntroPlanId(),
     reminderDays: n(raw.reminderDays, 1, 7, 3),
+    fixedStart: raw.fixedStart === null ? null : isDay(raw.fixedStart) ? raw.fixedStart : GRAND_OPENING.fixedStart,
+    fixedEnd: raw.fixedEnd === null ? null : isDay(raw.fixedEnd) ? raw.fixedEnd : GRAND_OPENING.fixedEnd,
+    fixedUntil: raw.fixedUntil === null ? null : isDay(raw.fixedUntil) ? raw.fixedUntil : GRAND_OPENING.fixedUntil,
   };
+}
+
+// Midnight at the start of a studio date ("2026-12-21"), as a real instant.
+export function studioMidnight(day: string): Date {
+  const guess = Date.parse(`${day}T00:00:00Z`);
+  const offset = toStudioWallClock(new Date(guess + 6 * 3600e3)).getTime() - (guess + 6 * 3600e3);
+  return new Date(guess - offset);
+}
+
+const studioToday = (now: Date) => toStudioWallClock(now).toISOString().slice(0, 10);
+
+// When an intro bought now would run: the fixed dates while they apply, or
+// `days` from now. endsAt is when the membership begins (the day after the
+// last intro day, at midnight, for fixed dates).
+export function introWindow(s: IntroSettings, now = new Date()): { startsAt: Date; endsAt: Date; fixed: boolean } {
+  if (s.fixedStart && s.fixedEnd && s.fixedUntil && studioToday(now) <= s.fixedUntil && s.fixedEnd >= s.fixedStart) {
+    const end = new Date(Date.parse(`${s.fixedEnd}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
+    const startsAt = studioMidnight(s.fixedStart);
+    return { startsAt: startsAt > now ? startsAt : now, endsAt: studioMidnight(end), fixed: true };
+  }
+  return { startsAt: now, endsAt: new Date(now.getTime() + s.days * DAY), fixed: false };
 }
 
 export async function saveIntroSettings(s: Partial<IntroSettings>) {
@@ -90,6 +125,9 @@ export function introDateLabel(d: Date) {
   });
 }
 
+// The last day of the intro (endsAt is the moment the membership begins).
+export const introLastDay = (endsAt: Date) => introDateLabel(new Date(endsAt.getTime() - 60e3));
+
 const site = () => process.env.NEXT_PUBLIC_BASE_URL || "https://www.dwellstudiolnk.com";
 
 // Start the intro after payment: the intro plan's access until endsAt, plus
@@ -101,6 +139,7 @@ export async function activateIntro(opts: {
   stripeSubscriptionId?: string | null;
   stripeCheckoutId?: string | null;
   pricePaidCents: number;
+  startsAt?: Date;
   endsAt?: Date;
 }) {
   if (opts.stripeCheckoutId) {
@@ -112,7 +151,10 @@ export async function activateIntro(opts: {
   const continuePlan = await prisma.membershipPlan.findUnique({ where: { id: opts.continuePlanId } });
   const user = await prisma.user.findUnique({ where: { id: opts.userId } });
   if (!introPlan || !continuePlan || !user) throw new Error("Intro setup is incomplete.");
-  const endsAt = opts.endsAt ?? new Date(Date.now() + s.days * DAY);
+  const win = introWindow(s);
+  const endsAt = opts.endsAt ?? win.endsAt;
+  // Fixed dates (Grand Opening): starts on the set day, whenever they paid.
+  const startsAt = opts.startsAt ?? win.startsAt;
 
   const intro = await prisma.$transaction(async (tx) => {
     const m = await tx.membership.create({
@@ -138,6 +180,7 @@ export async function activateIntro(opts: {
         stripeSubscriptionId: opts.stripeSubscriptionId ?? null,
         stripeCheckoutId: opts.stripeCheckoutId ?? null,
         pricePaidCents: opts.pricePaidCents,
+        startsAt,
         endsAt,
       },
     });
@@ -149,20 +192,26 @@ export async function activateIntro(opts: {
     return row;
   });
 
-  const ends = introDateLabel(endsAt);
+  const first = introDateLabel(startsAt);
+  const last = introLastDay(endsAt);
+  const begins = introDateLabel(endsAt);
+  const later = startsAt.getTime() > Date.now() + 3600e3;
+  const fw = await getFreeWeek();
+  const freeOn = fw.enabled && !freeWeekOver(fw, toStudioWallClock(new Date()));
   await notifyStudio(
     `New 2-week intro: ${user.firstName} ${user.lastName}`,
-    `${user.firstName} ${user.lastName} (${user.email}${user.phone ? `, ${user.phone}` : ""}) started the 2-week intro — ${introPlan.name} for ${money(opts.pricePaidCents)}.` +
-      `\nEnds ${ends}, then continues on ${continuePlan.name} at ${money(continuePlan.priceCents)}/month.` +
+    `${user.firstName} ${user.lastName} (${user.email}${user.phone ? `, ${user.phone}` : ""}) bought the 2-week intro — ${introPlan.name} for ${money(opts.pricePaidCents)}.` +
+      `\nRuns ${first} – ${last}, then ${continuePlan.name} at ${money(continuePlan.priceCents)}/month starts ${begins}.` +
       `\n\nSee everyone on CRM → Intro offers.`
   );
   await sendEmail(
     user.email,
-    `Welcome to Dwell — your 2 weeks start now! 🤍`,
-    `Hi ${user.firstName},\n\nWe're so glad you're here! Your 2-week intro is active: unlimited classes and infrared sauna with ${introPlan.name}, through ${ends}.\n\n` +
-      `Book your first class: ${site()}/schedule\nBook the sauna: ${site()}/sauna\n\n` +
-      `After your 2 weeks, your ${continuePlan.name} membership begins at ${money(continuePlan.priceCents)}/month on the card you used today. ` +
-      `Want a different membership, or not ready to continue? You can change that anytime before ${ends} here: ${site()}/memberships#intro\n\n` +
+    later ? `Welcome to Dwell — your 2 weeks start ${first}! 🤍` : `Welcome to Dwell — your 2 weeks start now! 🤍`,
+    `Hi ${user.firstName},\n\nWe're so glad you're here! Your 2-week intro — unlimited classes and infrared sauna with ${introPlan.name} — runs ${first} through ${last}.\n\n` +
+      (later && freeOn ? `Until then, every class during our ${fw.title} is free — come join us!\n\n` : "") +
+      `Book a class: ${site()}/schedule\nBook the sauna: ${site()}/sauna\n\n` +
+      `On ${begins}, your ${continuePlan.name} membership begins at ${money(continuePlan.priceCents)}/month on the card you used today. ` +
+      `Want a different membership, or not ready to continue? You can change that anytime before ${begins} here: ${site()}/memberships#intro\n\n` +
       `We'll send you a friendly reminder a few days before. Thank you for choosing Dwell — we can't wait to move, worship and grow with you!\n\nDwell Studio`
   ).catch(() => {});
   return intro;
@@ -221,6 +270,7 @@ export async function introSubscriptionEnded(subId: string) {
 export async function runIntroUpkeep() {
   const s = await getIntroSettings();
   const now = new Date();
+  await alignGrandOpeningIntros(s);
   const due = await prisma.introOffer.findMany({
     where: { status: "ACTIVE", reminderSentAt: null, endsAt: { gt: now, lte: new Date(now.getTime() + s.reminderDays * DAY) } },
     include: { user: true },
@@ -231,10 +281,11 @@ export async function runIntroUpkeep() {
     if (claimed.count === 0) continue;
     reminded++;
     const plan = await prisma.membershipPlan.findUnique({ where: { id: i.continuePlanId } });
-    const ends = introDateLabel(i.endsAt);
+    const ends = introLastDay(i.endsAt);
+    const begins = introDateLabel(i.endsAt);
     const next = i.continuing && plan
-      ? `On ${ends}, your ${plan.name} membership begins at ${money(plan.priceCents)}/month on the card you used for your intro — nothing else to do!`
-      : `You chose not to continue after your intro, so your access ends ${ends} and you won't be charged.`;
+      ? `On ${begins}, your ${plan.name} membership begins at ${money(plan.priceCents)}/month on the card you used for your intro — nothing else to do!`
+      : `You chose not to continue after your intro, so your last day is ${ends} and you won't be charged.`;
     await sendEmail(
       i.user.email,
       `Your 2-week intro ends ${ends} 🤍`,
@@ -321,7 +372,7 @@ export async function setIntroContinuing(introId: string, continuing: boolean) {
   if (intro.continuing !== continuing)
     await notifyStudio(
       `${intro.user.firstName} ${intro.user.lastName}: ${continuing ? "continuing" : "not continuing"} after intro`,
-      `${intro.user.firstName} ${intro.user.lastName} ${continuing ? "decided to continue" : "chose not to continue"} after their 2-week intro (ends ${introDateLabel(intro.endsAt)}).` +
+      `${intro.user.firstName} ${intro.user.lastName} ${continuing ? "decided to continue" : "chose not to continue"} after their 2-week intro (last day ${introLastDay(intro.endsAt)}).` +
         (continuing ? "" : " A kind check-in might be welcome!")
     );
   return { ok: true as const };
@@ -351,6 +402,55 @@ export async function activateIntroFromCheckout(session: {
     stripeSubscriptionId: subId,
     stripeCheckoutId: session.id,
     pricePaidCents: session.amount_total ?? 0,
+    startsAt: m.introStart && !isNaN(Date.parse(m.introStart)) ? new Date(m.introStart) : undefined,
     endsAt,
   });
+}
+
+// Once: intros bought before the Grand Opening dates were set get the fixed
+// dates too (Mon Dec 21 – Sun Jan 3), including Stripe's charge date.
+const ALIGN_FLAG = "introAlignGrandOpening";
+async function alignGrandOpeningIntros(s: IntroSettings) {
+  try {
+    if (!s.fixedStart || !s.fixedEnd || !s.fixedUntil) return;
+    if (await prisma.appSetting.findUnique({ where: { key: ALIGN_FLAG } })) return;
+    const cutoff = studioMidnight(new Date(Date.parse(`${s.fixedUntil}T00:00:00Z`) + DAY).toISOString().slice(0, 10));
+    const win = introWindow(s, new Date(cutoff.getTime() - 60e3));
+    const list = await prisma.introOffer.findMany({
+      where: { status: "ACTIVE", createdAt: { lt: cutoff }, NOT: { endsAt: win.endsAt } },
+    });
+    for (const i of list) {
+      if (i.stripeSubscriptionId && stripeEnabled()) {
+        await stripe!.subscriptions.update(i.stripeSubscriptionId, {
+          trial_end: Math.floor(win.endsAt.getTime() / 1000),
+          proration_behavior: "none",
+        });
+      }
+      await prisma.introOffer.update({
+        where: { id: i.id },
+        data: { startsAt: studioMidnight(s.fixedStart), endsAt: win.endsAt, reminderSentAt: null },
+      });
+      if (i.introMembershipId)
+        await prisma.membership.update({ where: { id: i.introMembershipId }, data: { expiresAt: win.endsAt } });
+    }
+    await prisma.appSetting.create({
+      data: { key: ALIGN_FLAG, value: JSON.stringify({ at: new Date().toISOString(), aligned: list.length }) },
+    });
+  } catch {
+    // Try again next time (e.g. Stripe hiccup).
+  }
+}
+
+// Is a class/sauna time inside an intro membership's dates? (Intro
+// memberships only cover their own window.)
+export async function introWindows(membershipIds: string[]) {
+  if (membershipIds.length === 0) return new Map<string, { start: Date; end: Date }>();
+  const rows = await prisma.introOffer.findMany({
+    where: { introMembershipId: { in: membershipIds } },
+    select: { introMembershipId: true, startsAt: true, endsAt: true },
+  });
+  // As studio wall-clock values, to compare with class/sauna times.
+  return new Map(
+    rows.map((r) => [r.introMembershipId!, { start: toStudioWallClock(r.startsAt), end: toStudioWallClock(r.endsAt) }])
+  );
 }

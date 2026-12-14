@@ -13,7 +13,7 @@ import { EditSessionForm } from "@/components/admin/EditSessionForm";
 import { SessionNotes } from "@/components/admin/SessionNotes";
 import { CopyInviteLink } from "@/components/admin/CopyInviteLink";
 import { RosterChecks } from "@/components/admin/RosterChecks";
-import { introDateLabel } from "@/lib/intro";
+import { introLastDay } from "@/lib/intro";
 
 export const dynamic = "force-dynamic";
 
@@ -225,7 +225,7 @@ export default async function RosterPage({
                         className="badge ml-2 bg-brand-100 align-middle text-brand-800"
                         title={introBy.get(b.userId)!.continuing ? "Continuing after the intro" : "Not continuing after the intro"}
                       >
-                        Intro · ends {introDateLabel(introBy.get(b.userId)!.endsAt).replace(/^\w+, /, "")}
+                        Intro · ends {introLastDay(introBy.get(b.userId)!.endsAt).replace(/^\w+, /, "")}
                       </Link>
                     )}
                   </div>

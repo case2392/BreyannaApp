@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { capacityLimited } from "./format";
 import { getFreeWeek, inFreeWeek } from "./freeWeek";
+import { introWindows } from "./intro";
 import type { Membership, MembershipPlan } from "@prisma/client";
 
 type MembershipWithPlan = Membership & { plan: MembershipPlan };
@@ -137,19 +138,37 @@ export async function classAccess(classType: {
   };
 }
 
+// 2-week intro memberships only cover classes inside the intro's dates
+// (e.g. Grand Opening: Dec 21 – Jan 3); other memberships are unchanged.
+async function withinIntroDates<T extends { id: string; source: string }>(list: T[], at?: Date): Promise<T[]> {
+  const intros = list.filter((m) => m.source === "INTRO");
+  if (!at || intros.length === 0) return list;
+  const win = await introWindows(intros.map((m) => m.id));
+  return list.filter((m) => {
+    if (m.source !== "INTRO") return true;
+    const w = win.get(m.id);
+    return !w || (at >= w.start && at < w.end);
+  });
+}
+
 async function findUsableMembership(
   userId: string,
   creditCost: number,
   access: ClassAccess,
   // Staff override: any class membership or pack works, whatever the class.
-  override = false
+  override = false,
+  // When the class starts (studio time) — a 2-week intro only covers its dates.
+  sessionStartsAt?: Date
 ): Promise<MembershipWithPlan | null> {
   const now = new Date();
-  const memberships = await prisma.membership.findMany({
-    where: { userId, status: "ACTIVE", expiresAt: { gt: now } },
-    include: { plan: true },
-    orderBy: { expiresAt: "asc" },
-  });
+  const memberships = await withinIntroDates(
+    await prisma.membership.findMany({
+      where: { userId, status: "ACTIVE", expiresAt: { gt: now } },
+      include: { plan: true },
+      orderBy: { expiresAt: "asc" },
+    }),
+    sessionStartsAt
+  );
 
   const usable = override
     ? memberships.filter((m) => m.plan.category !== "SAUNA")
@@ -281,7 +300,8 @@ export async function bookClass(
       userId,
       creditCost,
       access,
-      Boolean(opts?.staff && opts?.override)
+      Boolean(opts?.staff && opts?.override),
+      session.startsAt
     );
     // Not covered? Their plan may include a monthly bonus class for this one.
     let bonusUsedUp: MembershipWithPlan | null = null;
@@ -309,6 +329,24 @@ export async function bookClass(
       };
     }
     if (!membership && !bonus) {
+      // On a 2-week intro, but this class is outside its dates?
+      const intro = await prisma.introOffer.findFirst({
+        where: { userId, status: "ACTIVE" },
+        orderBy: { createdAt: "desc" },
+      });
+      if (intro) {
+        const w = (await introWindows([intro.introMembershipId ?? ""])).get(intro.introMembershipId ?? "");
+        if (w && (session.startsAt < w.start || session.startsAt >= w.end)) {
+          const fmt = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+          return {
+            ok: false,
+            error:
+              session.startsAt >= w.end
+                ? `Your 2-week intro covers classes ${fmt(w.start)} – ${fmt(new Date(w.end.getTime() - 60e3))}. Classes after that are booked with your membership, which starts ${fmt(w.end)} — you can book this one then.`
+                : `Your 2-week intro starts ${fmt(w.start)} — this class is before then.`,
+          };
+        }
+      }
       // If they have an active membership that just doesn't cover this class
       // style, give a clearer message than "you need a membership".
       const activeCount = await prisma.membership.count({
@@ -475,15 +513,18 @@ async function cancelBookingRecord(
       if (next) {
         // Try to charge a credit from their best membership.
         const now = new Date();
-        const memberships = await tx.membership.findMany({
-          where: {
-            userId: next.userId,
-            status: "ACTIVE",
-            expiresAt: { gt: now },
-          },
-          include: { plan: true },
-          orderBy: { expiresAt: "asc" },
-        });
+        const memberships = await withinIntroDates(
+          await tx.membership.findMany({
+            where: {
+              userId: next.userId,
+              status: "ACTIVE",
+              expiresAt: { gt: now },
+            },
+            include: { plan: true },
+            orderBy: { expiresAt: "asc" },
+          }),
+          next.session.startsAt
+        );
         const cost = next.session.classType.creditCost;
         const className = next.session.classType.name;
         const nextAccess = await classAccess(next.session.classType);

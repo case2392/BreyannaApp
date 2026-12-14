@@ -11,6 +11,8 @@ import {
   getIntroSettings,
   introDateLabel,
   introEligible,
+  introLastDay,
+  introWindow,
   saveIntroSettings,
   setIntroContinuing,
 } from "@/lib/intro";
@@ -64,7 +66,9 @@ export async function startIntroCheckout(
   if (!plan) return { ok: false, error: "Please choose a membership to continue with." };
   if (!g.memberId) await prisma.giftCode.update({ where: { id: g.id }, data: { memberId: user.id } });
 
-  const endsAt = new Date(Date.now() + s.days * 24 * 3600e3);
+  // Fixed dates during Grand Opening (Dec 21 – Jan 3), otherwise from today.
+  const win = introWindow(s);
+  const endsAt = win.endsAt;
 
   // No Stripe (demo/testing): start it right away.
   if (!stripeEnabled()) {
@@ -73,6 +77,7 @@ export async function startIntroCheckout(
       continuePlanId: plan.id,
       giftCodeId: g.id,
       pricePaidCents: s.priceCents,
+      startsAt: win.startsAt,
       endsAt,
     });
     refresh();
@@ -91,8 +96,16 @@ export async function startIntroCheckout(
     customerId = c.id;
     await prisma.user.update({ where: { id: user.id }, data: { stripeCustomerId: customerId } });
   }
-  const meta = { kind: "intro", userId: user.id, planId: plan.id, giftCodeId: g.id };
-  const ends = introDateLabel(endsAt);
+  const meta = {
+    kind: "intro",
+    userId: user.id,
+    planId: plan.id,
+    giftCodeId: g.id,
+    introStart: win.startsAt.toISOString(),
+  };
+  const first = introDateLabel(win.startsAt);
+  const last = introLastDay(endsAt);
+  const begins = introDateLabel(endsAt);
   try {
     const session = await stripe!.checkout.sessions.create({
       mode: "subscription",
@@ -112,7 +125,7 @@ export async function startIntroCheckout(
           price_data: {
             currency: "usd",
             unit_amount: s.priceCents,
-            product_data: { name: `${s.days}-day intro — ${introPlan.name}` },
+            product_data: { name: `2-week intro — ${introPlan.name} (${first} – ${last})` },
           },
         },
       ],
@@ -123,7 +136,7 @@ export async function startIntroCheckout(
       metadata: meta,
       custom_text: {
         submit: {
-          message: `Today: ${money(s.priceCents)} for ${s.days} days of ${introPlan.name}. On ${ends}, your ${plan.name} membership begins at ${money(plan.priceCents)}/month on this card. Change or cancel anytime before then from your Dwell account.`,
+          message: `Today: ${money(s.priceCents)} for ${introPlan.name}, ${first} – ${last}. On ${begins}, your ${plan.name} membership begins at ${money(plan.priceCents)}/month on this card. Change or cancel anytime before then from your Dwell account.`,
         },
       },
       success_url: `${siteOrigin()}/memberships?status=intro&session_id={CHECKOUT_SESSION_ID}`,
@@ -190,7 +203,26 @@ export async function saveIntroSettingsForm(_prev: unknown, formData: FormData) 
   if (!(price >= 100)) return { error: "Enter the intro price." };
   if (!(days >= 3 && days <= 60)) return { error: "Intro length must be 3–60 days." };
   if (!introPlanId) return { error: "Choose the plan the intro gives them." };
-  await saveIntroSettings({ priceCents: price, days, introPlanId, reminderDays: reminderDays >= 1 && reminderDays <= 7 ? reminderDays : 3 });
+  const useFixed = formData.get("useFixed") === "on";
+  const day = (k: string) => {
+    const v = String(formData.get(k) || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  };
+  const fixedStart = useFixed ? day("fixedStart") : null;
+  const fixedEnd = useFixed ? day("fixedEnd") : null;
+  const fixedUntil = useFixed ? day("fixedUntil") : null;
+  if (useFixed && (!fixedStart || !fixedEnd || !fixedUntil))
+    return { error: "Fill in all three fixed dates (or turn fixed dates off)." };
+  if (useFixed && fixedEnd! < fixedStart!) return { error: "The last intro day must be after the start." };
+  await saveIntroSettings({
+    priceCents: price,
+    days,
+    introPlanId,
+    reminderDays: reminderDays >= 1 && reminderDays <= 7 ? reminderDays : 3,
+    fixedStart,
+    fixedEnd,
+    fixedUntil,
+  });
   refresh();
   revalidatePath("/welcome/[token]", "page");
   return { ok: true };

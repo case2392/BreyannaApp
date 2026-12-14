@@ -31,6 +31,8 @@ export function IntroOfferFlow({
   priceCents,
   days,
   needsPassword,
+  startIso,
+  endIso,
 }: {
   mode: "qr" | "member";
   token?: string;
@@ -41,6 +43,9 @@ export function IntroOfferFlow({
   priceCents: number;
   days: number;
   needsPassword: boolean;
+  // When the intro runs (endIso = when the membership begins).
+  startIso: string;
+  endIso: string;
 }) {
   const [planId, setPlanId] = useState(
     plans.find((p) => p.id === introPlanId)?.id ?? plans[plans.length - 1]?.id ?? ""
@@ -51,7 +56,10 @@ export function IntroOfferFlow({
   const [login, setLogin] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const plan = plans.find((p) => p.id === planId);
-  const ends = dateLabel(new Date(Date.now() + days * 24 * 3600e3));
+  const startsLater = new Date(startIso).getTime() > Date.now() + 3600e3;
+  const first = dateLabel(new Date(startIso));
+  const last = dateLabel(new Date(new Date(endIso).getTime() - 60e3));
+  const ends = dateLabel(new Date(endIso));
 
   function go() {
     if (!plan) return;
@@ -79,8 +87,15 @@ export function IntroOfferFlow({
           <h2 className="mt-2 text-3xl font-semibold">{days === 14 ? "2 weeks" : `${days} days`} of everything</h2>
           <p className="mt-1 text-4xl font-bold">just {$(priceCents)}</p>
           <p className="mx-auto mt-3 max-w-sm text-sm text-white/90">
-            {introPlanName}: unlimited classes <b>and</b> unlimited infrared sauna, starting today
-            through {ends}.
+            {introPlanName}: unlimited classes <b>and</b> unlimited infrared sauna,{" "}
+            {startsLater ? "" : "starting today "}
+            {startsLater ? (
+              <>
+                <b>{first}</b> through <b>{last}</b>.
+              </>
+            ) : (
+              <>through {last}.</>
+            )}
           </p>
         </div>
 
@@ -163,7 +178,8 @@ export function IntroOfferFlow({
                 <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-ink-200 bg-ink-50 p-3 text-sm text-ink-800">
                   <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1 h-4 w-4" />
                   <span>
-                    I understand that today I&apos;ll pay <b>{$(priceCents)}</b>, and on <b>{ends}</b> my{" "}
+                    I understand that today I&apos;ll pay <b>{$(priceCents)}</b> for {first} – {last}, and on{" "}
+                    <b>{ends}</b> my{" "}
                     <b>{plan.name}</b> membership begins at <b>{$(plan.priceCents)}/month</b> on this same
                     card, renewing monthly until I cancel. I can switch or cancel anytime before {ends} from
                     my account.
@@ -199,6 +215,7 @@ export function IntroOfferFlow({
 // Plans page, during the intro: when it ends, what continues, and the
 // choice to switch or not continue.
 export function IntroManager({
+  startsAtIso,
   endsAtIso,
   continuing,
   planId,
@@ -206,6 +223,7 @@ export function IntroManager({
   introPlanName,
   status,
 }: {
+  startsAtIso: string;
   endsAtIso: string;
   continuing: boolean;
   planId: string;
@@ -217,7 +235,11 @@ export function IntroManager({
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
+  // endsAtIso = when the membership begins; the intro's last day is before it.
   const ends = dateLabel(new Date(endsAtIso));
+  const first = dateLabel(new Date(startsAtIso));
+  const last = dateLabel(new Date(new Date(endsAtIso).getTime() - 60e3));
+  const notYet = new Date(startsAtIso).getTime() > Date.now();
   const daysLeft = Math.max(0, Math.ceil((new Date(endsAtIso).getTime() - Date.now()) / (24 * 3600e3)));
   const current = plans.find((p) => p.id === planId);
   const chosen = plans.find((p) => p.id === pick);
@@ -246,12 +268,16 @@ export function IntroManager({
     <section id="intro" className="card mb-8 scroll-mt-6 border-brand-300 p-5 ring-2 ring-brand-200">
       <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">Your 2-week intro</p>
       <h2 className="mt-1 text-lg font-semibold">
-        {introPlanName} through {ends}
+        {introPlanName}: {first} – {last}
         <span className="ml-2 text-sm font-normal text-ink-500">
-          ({daysLeft} day{daysLeft === 1 ? "" : "s"} left)
+          {notYet ? "(starts soon!)" : `(${daysLeft} day${daysLeft === 1 ? "" : "s"} left)`}
         </span>
       </h2>
 
+      <p className="mt-1 text-xs text-ink-500">
+        Your intro covers classes and sauna {first} – {last}. Classes after that are booked with
+        your membership.
+      </p>
       {continuing ? (
         <p className="mt-2 text-sm text-ink-700">
           ✓ On <b>{ends}</b>, your <b>{current?.name}</b> membership begins at{" "}
@@ -260,7 +286,7 @@ export function IntroManager({
         </p>
       ) : (
         <p className="mt-2 text-sm text-ink-700">
-          You&apos;ve chosen not to continue — your access ends {ends} and you won&apos;t be charged. Changed
+          You&apos;ve chosen not to continue — your last day is {last} and you won&apos;t be charged. Changed
           your mind? You&apos;re always welcome. 🤍
         </p>
       )}
@@ -296,7 +322,7 @@ export function IntroManager({
             type="button"
             disabled={pending}
             onClick={() => {
-              if (!confirm(`Not continue after your intro? Your access ends ${ends} and you won't be charged.`)) return;
+              if (!confirm(`Not continue after your intro? Your last day is ${last} and you won't be charged.`)) return;
               run(() => myIntroSetContinuing(false), "Got it — you won't be charged. Thank you for trying Dwell! 🤍");
             }}
             className="text-sm font-medium text-ink-500 hover:text-red-600"

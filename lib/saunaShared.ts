@@ -466,6 +466,8 @@ export function lengthsLabel(s: SaunaSettings) {
 // ending (cancelled) or paused don't cover dates after they stop. An add-on
 // also needs one of its base memberships to cover that day.
 export type Coverage = {
+  // Intro memberships only cover their own dates (from startsAt).
+  startsAt?: string | null;
   endsAt: string;
   renews: boolean;
   pausedFrom: string | null;
@@ -475,6 +477,7 @@ export type Coverage = {
 
 export function coversOn(c: Coverage, start: Date): boolean {
   const t = start.getTime();
+  if (c.startsAt && t < Date.parse(c.startsAt)) return false;
   if (c.pausedFrom && c.pausedUntil && t >= Date.parse(c.pausedFrom) && t < Date.parse(c.pausedUntil))
     return false;
   if (t >= Date.parse(c.endsAt) && !c.renews) return false;
@@ -485,6 +488,8 @@ export function coversOn(c: Coverage, start: Date): boolean {
 // Why a plan doesn't cover a day, in words ("ends Dec 10", "paused then").
 export function coverageGap(c: Coverage, start: Date): string {
   const t = start.getTime();
+  if (c.startsAt && t < Date.parse(c.startsAt))
+    return `starts ${new Date(c.startsAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
   if (c.pausedFrom && c.pausedUntil && t >= Date.parse(c.pausedFrom) && t < Date.parse(c.pausedUntil))
     return "is paused then";
   if (t >= Date.parse(c.endsAt) && !c.renews)

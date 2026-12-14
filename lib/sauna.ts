@@ -9,6 +9,7 @@ import { notifyStudio } from "./notify";
 import { sendEmail } from "./messaging";
 import { applySaunaIncludedDefaults } from "./saunaDefaults";
 import { activePrograms, programByKey, programName } from "./saunaPrograms";
+import { introWindows } from "./intro";
 import {
   type Busy,
   type Coverage,
@@ -105,9 +106,17 @@ export async function saunaMemberships(userId: string) {
     include: { plan: true },
     orderBy: { expiresAt: "asc" },
   });
+  // 2-week intros cover only their dates.
+  const introWin = await introWindows(all.filter((m) => m.source === "INTRO").map((m) => m.id));
   const withCov = all
     .map((m) => {
       const needs = (m.plan.requiresPlanIds ?? "").split(",").filter(Boolean);
+      const iw = introWin.get(m.id);
+      if (iw)
+        return {
+          ...m,
+          coverage: { ...coverageOf(m), startsAt: iw.start.toISOString(), endsAt: iw.end.toISOString(), renews: false },
+        };
       if (needs.length === 0) return { ...m, coverage: coverageOf(m) };
       const bases = all.filter((b) => b.id !== m.id && needs.includes(b.planId));
       // Add-on without its base membership: doesn't count.

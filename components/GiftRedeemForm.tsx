@@ -26,6 +26,8 @@ export function GiftRedeemForm({
     introPlanId: string | null;
     introPlanName: string;
     plans: IntroPlanOption[];
+    startIso: string;
+    endIso: string;
   };
   // Memberships, class packs and sauna bundles they can buy right away.
   plans: PlanCardPlan[];
@@ -161,6 +163,8 @@ export function GiftRedeemForm({
           priceCents={intro.priceCents}
           days={intro.days}
           needsPassword={!loggedIn}
+          startIso={intro.startIso}
+          endIso={intro.endIso}
         />
       ) : (
       <QrPlans

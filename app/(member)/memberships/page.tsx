@@ -5,7 +5,7 @@ import { shortDate, planPerks, planBullets, money } from "@/lib/format";
 import { openOffersFor } from "@/lib/offers";
 import { giftDiscountFor, qrDiscountMonths } from "@/lib/qrDiscount";
 import { withGiftPrice } from "@/lib/giftTypes";
-import { continuePlansQuery, getIntroSettings, introEligible } from "@/lib/intro";
+import { continuePlansQuery, getIntroSettings, introEligible, introWindow } from "@/lib/intro";
 import { IntroManager, IntroOfferFlow } from "@/components/IntroOffer";
 import { PriceTag } from "@/components/PriceTag";
 import { studioNow } from "@/lib/time";
@@ -130,6 +130,7 @@ export default async function MembershipsPage({
       )}
       {activeIntro && (
         <IntroManager
+          startsAtIso={activeIntro.startsAt.toISOString()}
           endsAtIso={activeIntro.endsAt.toISOString()}
           continuing={activeIntro.continuing}
           planId={activeIntro.continuePlanId}
@@ -150,6 +151,8 @@ export default async function MembershipsPage({
               priceCents={introSettings.priceCents}
               days={introSettings.days}
               needsPassword={false}
+              startIso={introWindow(introSettings).startsAt.toISOString()}
+              endIso={introWindow(introSettings).endsAt.toISOString()}
             />
           </div>
         ) : (

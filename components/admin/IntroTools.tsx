@@ -105,6 +105,9 @@ function Save() {
 }
 
 export function IntroSettingsForm({
+  fixedStart,
+  fixedEnd,
+  fixedUntil,
   priceCents,
   days,
   introPlanId,
@@ -116,8 +119,12 @@ export function IntroSettingsForm({
   introPlanId: string | null;
   reminderDays: number;
   plans: { id: string; name: string }[];
+  fixedStart: string | null;
+  fixedEnd: string | null;
+  fixedUntil: string | null;
 }) {
   const [state, action] = useFormState(saveIntroSettingsForm, {} as { ok?: boolean; error?: string });
+  const [useFixed, setUseFixed] = useState(Boolean(fixedStart && fixedEnd && fixedUntil));
   return (
     <form action={action} className="grid gap-3 sm:grid-cols-4">
       <label className="text-xs text-ink-600">
@@ -142,6 +149,32 @@ export function IntroSettingsForm({
         Reminder (days before end)
         <input name="reminderDays" type="number" min="1" max="7" defaultValue={reminderDays} className="input mt-0.5" />
       </label>
+      <div className="rounded-xl border border-ink-200 p-3 sm:col-span-4">
+        <label className="flex items-center gap-2 text-sm font-medium text-ink-800">
+          <input type="checkbox" name="useFixed" checked={useFixed} onChange={(e) => setUseFixed(e.target.checked)} />
+          Fixed dates (e.g. Grand Opening)
+        </label>
+        <p className="mt-0.5 text-xs text-ink-500">
+          Anyone who buys through the “for purchases through” date gets these exact dates, whenever they
+          pay. After that, intros run the length above from the day they pay.
+        </p>
+        {useFixed && (
+          <div className="mt-2 grid gap-3 sm:grid-cols-3">
+            <label className="text-xs text-ink-600">
+              Intro starts
+              <input type="date" name="fixedStart" defaultValue={fixedStart ?? ""} className="input mt-0.5" />
+            </label>
+            <label className="text-xs text-ink-600">
+              Last intro day
+              <input type="date" name="fixedEnd" defaultValue={fixedEnd ?? ""} className="input mt-0.5" />
+            </label>
+            <label className="text-xs text-ink-600">
+              For purchases through
+              <input type="date" name="fixedUntil" defaultValue={fixedUntil ?? ""} className="input mt-0.5" />
+            </label>
+          </div>
+        )}
+      </div>
       <div className="flex items-center gap-3 sm:col-span-4">
         <Save />
         {state?.error && <span className="text-sm text-red-600">{state.error}</span>}

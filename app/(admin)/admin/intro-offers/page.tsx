@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { money } from "@/lib/format";
-import { continuePlansQuery, getIntroSettings, introDateLabel, runIntroUpkeep } from "@/lib/intro";
+import { continuePlansQuery, getIntroSettings, introDateLabel, introLastDay, introWindow, runIntroUpkeep } from "@/lib/intro";
 import { IntroReachedOut, IntroSettingsForm, IntroStaffControls } from "@/components/admin/IntroTools";
 
 export const dynamic = "force-dynamic";
@@ -72,15 +72,17 @@ export default async function IntroOffersPage() {
               <span className="badge bg-red-100 text-red-700">Payment didn&apos;t go through</span>
             ) : (
               <>
-                <b>Ends {introDateLabel(i.endsAt)}</b>{" "}
+                <b>
+                  {introDateLabel(i.startsAt).replace(/^\w+, /, "")} – {introLastDay(i.endsAt)}
+                </b>{" "}
                 <span className="text-ink-500">
-                  ({daysLeft <= 0 ? "today" : `${daysLeft} day${daysLeft === 1 ? "" : "s"} left`})
+                  ({i.startsAt.getTime() > now ? "starts soon" : daysLeft <= 0 ? "ends today" : `${daysLeft} day${daysLeft === 1 ? "" : "s"} left`})
                 </span>
                 {" · "}
                 {i.continuing ? (
                   <span className="font-medium text-brand-700">
                     Continuing → {plan}
-                    {price != null ? ` (${money(price)}/mo)` : ""}
+                    {price != null ? ` (${money(price)}/mo)` : ""} from {introDateLabel(i.endsAt).replace(/^\w+, /, "")}
                   </span>
                 ) : (
                   <span className="font-medium text-amber-700">Not continuing</span>
@@ -89,7 +91,7 @@ export default async function IntroOffersPage() {
             )}
           </div>
           <div className="mt-0.5 text-xs text-ink-500">
-            Started {introDateLabel(i.startsAt)} · paid {money(i.pricePaidCents)}
+            Bought {introDateLabel(i.createdAt)} · paid {money(i.pricePaidCents)}
             {i.reminderSentAt ? ` · reminder sent ${introDateLabel(i.reminderSentAt)}` : ""}
           </div>
         </div>
@@ -116,6 +118,16 @@ export default async function IntroOffersPage() {
         {settings.introPlanId ? planName.get(settings.introPlanId) : "Dwell Collective"}). You and they both get
         a reminder {settings.reminderDays} days before it ends.
       </p>
+      {introWindow(settings).fixed && (
+        <p className="mb-6 -mt-4 rounded-xl bg-brand-50 px-4 py-2 text-sm text-ink-800">
+          📅 Bought now (through{" "}
+          {introDateLabel(new Date(`${settings.fixedUntil}T18:00:00Z`)).replace(/^\w+, /, "")}): the intro runs{" "}
+          <b>
+            {introDateLabel(introWindow(settings).startsAt)} – {introLastDay(introWindow(settings).endsAt)}
+          </b>
+          , and memberships start {introDateLabel(introWindow(settings).endsAt)}.
+        </p>
+      )}
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="card p-4">
@@ -193,6 +205,9 @@ export default async function IntroOffersPage() {
           membership). Changes apply to people who start the intro from now on.
         </p>
         <IntroSettingsForm
+          fixedStart={settings.fixedStart}
+          fixedEnd={settings.fixedEnd}
+          fixedUntil={settings.fixedUntil}
           priceCents={settings.priceCents}
           days={settings.days}
           introPlanId={settings.introPlanId}
