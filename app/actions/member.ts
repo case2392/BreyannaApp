@@ -194,3 +194,25 @@ export async function cancelGuest(guestBookingId: string) {
   revalidatePath("/bookings");
   return { ok: true as const };
 }
+
+// "Oops, undo" right after booking by mistake: no reason needed and no
+// cancellation email to the studio. Only within 15 minutes of booking.
+const UNDO_MINUTES = 15;
+export async function undoBooking(bookingId: string) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, error: "Please sign in." };
+  const b = await prisma.booking.findUnique({ where: { id: bookingId } });
+  if (!b || b.userId !== user.id) return { ok: false as const, error: "Booking not found." };
+  if (b.status === "CANCELLED") return { ok: true as const };
+  if (Date.now() - b.createdAt.getTime() > UNDO_MINUTES * 60e3)
+    return { ok: false as const, error: "It's been a little while — please use Cancel instead." };
+  const res = await cancelBooking(user.id, bookingId);
+  if (!res.ok) return { ok: false as const, error: res.error };
+  await prisma.booking.update({
+    where: { id: bookingId },
+    data: { memberCancelReason: "Booked by mistake (undone right away)" },
+  });
+  revalidatePath("/schedule");
+  revalidatePath("/bookings");
+  return { ok: true as const };
+}

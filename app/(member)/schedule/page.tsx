@@ -14,6 +14,7 @@ import {
   money,
 } from "@/lib/format";
 import { BookButton } from "@/components/BookButton";
+import { ClassDescription } from "@/components/ClassDescription";
 import { GuestBookButton } from "@/components/GuestBookButton";
 import { availableGuestPasses, bonusUsedInMonth } from "@/lib/booking";
 import { studioNow } from "@/lib/time";
@@ -150,7 +151,7 @@ async function loadSessions(from: Date, to: Date) {
       room: true,
       bookings: {
         where: { status: { in: ["BOOKED", "WAITLISTED", "ATTENDED", "NO_SHOW"] } },
-        select: { id: true, userId: true, status: true },
+        select: { id: true, userId: true, status: true, createdAt: true },
       },
       guestBookings: {
         where: { status: { in: ["BOOKED", "ATTENDED", "NO_SHOW"] } },
@@ -192,6 +193,21 @@ function ClassCard({
       : mine?.status === "WAITLISTED"
       ? "WAITLISTED"
       : null;
+  // Full details for "Read more" and the booking confirmation.
+  const info = {
+    name: s.classType.name,
+    when: `${s.startsAt.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" })} · ${timeLabel(s.startsAt)}`,
+    duration: s.classType.duration,
+    instructor: s.instructor.name,
+    theme: s.theme,
+    description: s.classType.description,
+    color: s.classType.color,
+    payNote: freeDay
+      ? `🎉 Free — ${freeWeek?.title ?? "free class"}. Nothing is used from your plan.`
+      : s.classType.free
+      ? "Free class — nothing is used from your plan."
+      : "Uses your membership — or 1 class credit if you have a class pack.",
+  };
 
   return (
     <div
@@ -210,23 +226,13 @@ function ClassCard({
         <span className="text-sm font-bold">{timeLabel(s.startsAt)}</span>
         <span className="text-[11px] text-ink-400">{s.classType.duration}m</span>
       </div>
-      <div className="mt-0.5 text-sm font-semibold leading-tight">
-        {s.classType.name}
-      </div>
-      {s.theme && (
-        <div className="mt-0.5 text-xs font-semibold leading-snug text-brand-700">✨ {s.theme}</div>
-      )}
-      <div className="truncate text-xs text-ink-500">{s.instructor.name}</div>
-      {s.classType.description && (
-        <p
-          className={`mt-1 text-xs leading-snug text-ink-600 ${
-            compact ? "line-clamp-3" : ""
-          }`}
-          title={s.classType.description}
-        >
-          {s.classType.description}
-        </p>
-      )}
+      <ClassDescription
+        sessionId={s.id}
+        info={info}
+        compact={compact}
+        canBook={!myStatus && !closed && !started}
+        isFull={isFull}
+      />
 
       <div className="mt-1 flex items-center justify-between gap-2">
         <span
@@ -253,6 +259,8 @@ function ClassCard({
           isFull={isFull}
           started={started}
           closed={closed}
+          info={info}
+          bookedAtIso={mine?.createdAt.toISOString() ?? null}
         />
       </div>
       {guestPasses > 0 && !closed && !started && !isFull && (
