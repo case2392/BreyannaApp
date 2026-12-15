@@ -1345,6 +1345,7 @@ export async function saveFreeWeekForm(_prev: unknown, formData: FormData) {
     from: String(formData.get("from") || ""),
     to: String(formData.get("to") || ""),
     title: String(formData.get("title") || ""),
+    freeGuests: formData.get("freeGuests") === "on",
   });
   await saveFreeWeek(w);
   const refunded = await refundFreeWeekCredits(w);

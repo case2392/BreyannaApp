@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { capacityLimited } from "./format";
-import { getFreeWeek, inFreeWeek } from "./freeWeek";
+import { freeGuestDay, getFreeWeek, inFreeWeek } from "./freeWeek";
 import { introWindows } from "./intro";
 import type { Membership, MembershipPlan } from "@prisma/client";
 
@@ -593,7 +593,8 @@ export async function bookGuest(
   const email = (guest.email ?? "").trim() || null;
   if (!firstName || !lastName)
     return { ok: false, error: "Enter the guest's first and last name." };
-  if (!phone) return { ok: false, error: "Enter the guest's phone number." };
+  if (phone.replace(/\D/g, "").length < 10)
+    return { ok: false, error: "Please enter your guest's phone number (10 digits) — we need it to welcome them." };
 
   const session = await prisma.classSession.findUnique({
     where: { id: sessionId },
@@ -604,17 +605,29 @@ export async function bookGuest(
   if (!opts?.staff && session.registrationClosed)
     return { ok: false, error: "Registration for this class is closed." };
 
-  const now = new Date();
-  const memberships = await prisma.membership.findMany({
-    where: { userId: hostUserId, status: "ACTIVE", expiresAt: { gt: now } },
-    include: { plan: true },
-  });
-  const usable = memberships.find(
-    (m) =>
-      m.plan.guestPassesPerMonth + m.guestPassesBonus - m.guestPassesUsed > 0
-  );
-  if (!usable)
-    return { ok: false, error: "You don't have any guest passes available." };
+  // Free guest days (e.g. Grand Opening week): no guest pass needed or used —
+  // one free guest per member per class.
+  const freeGuest = freeGuestDay(await getFreeWeek(), session.startsAt);
+  let usable: { id: string } | null = null;
+  if (freeGuest) {
+    const already = await prisma.guestBooking.count({
+      where: { sessionId, hostUserId, source: "FREE", status: { not: "CANCELLED" } },
+    });
+    if (already > 0 && !opts?.staff)
+      return { ok: false, error: "You've already added your free guest for this class — one per class this week." };
+  } else {
+    const now = new Date();
+    const memberships = await prisma.membership.findMany({
+      where: { userId: hostUserId, status: "ACTIVE", expiresAt: { gt: now } },
+      include: { plan: true },
+    });
+    usable =
+      memberships.find(
+        (m) => m.plan.guestPassesPerMonth + m.guestPassesBonus - m.guestPassesUsed > 0
+      ) ?? null;
+    if (!usable)
+      return { ok: false, error: "You don't have any guest passes available." };
+  }
 
   if (capacityLimited(session.classType.name)) {
     const taken = await countBooked(sessionId);
@@ -627,7 +640,8 @@ export async function bookGuest(
       data: {
         sessionId,
         hostUserId,
-        membershipId: usable.id,
+        membershipId: usable?.id ?? null,
+        source: freeGuest ? "FREE" : "PASS",
         firstName,
         lastName,
         phone,
@@ -635,10 +649,14 @@ export async function bookGuest(
         status: "BOOKED",
       },
     }),
-    prisma.membership.update({
-      where: { id: usable.id },
-      data: { guestPassesUsed: { increment: 1 } },
-    }),
+    ...(usable
+      ? [
+          prisma.membership.update({
+            where: { id: usable.id },
+            data: { guestPassesUsed: { increment: 1 } },
+          }),
+        ]
+      : []),
   ]);
 
   return { ok: true };

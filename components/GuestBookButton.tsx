@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { bringGuest } from "@/app/actions/member";
 
-export function GuestBookButton({ sessionId }: { sessionId: string }) {
+export function GuestBookButton({ sessionId, free = false }: { sessionId: string; free?: boolean }) {
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +35,7 @@ export function GuestBookButton({ sessionId }: { sessionId: string }) {
         onClick={() => setOpen(true)}
         className="mt-1 text-[11px] font-medium text-brand-600 hover:underline"
       >
-        + Bring a guest
+        {free ? "🎉 + Bring a guest — free this week" : "+ Bring a guest"}
       </button>
     );
   }
@@ -64,9 +64,12 @@ export function GuestBookButton({ sessionId }: { sessionId: string }) {
       <input
         name="phone"
         type="tel"
-        placeholder="Phone"
-        aria-label="Guest phone"
+        inputMode="tel"
+        placeholder="Phone (required)"
+        aria-label="Guest phone (required)"
         className="input px-2 py-1 text-xs"
+        pattern="[^0-9]*([0-9][^0-9]*){10,}"
+        title="Please enter your guest's 10-digit phone number"
         required
       />
       <input
@@ -76,6 +79,7 @@ export function GuestBookButton({ sessionId }: { sessionId: string }) {
         aria-label="Guest email (optional)"
         className="input px-2 py-1 text-xs"
       />
+      {free && <p className="text-[11px] text-brand-700">Free this week — no guest pass used. 🤍</p>}
       {error && <p className="text-[11px] text-red-600">{error}</p>}
       <div className="flex gap-1.5">
         <button

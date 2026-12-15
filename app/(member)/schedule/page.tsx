@@ -22,7 +22,7 @@ import { activeSale } from "@/lib/sale";
 import { memberExtrasFor } from "@/lib/offers";
 import { MemberExtrasPanel } from "@/components/MemberExtras";
 import { applySaunaIncludedDefaults } from "@/lib/saunaDefaults";
-import { ensureFreeWeekRefunds, freeWeekOver, freeWeekRange, getFreeWeek, inFreeWeek, type FreeWeek } from "@/lib/freeWeek";
+import { ensureFreeWeekRefunds, freeGuestDay, freeWeekOver, freeWeekRange, getFreeWeek, inFreeWeek, type FreeWeek } from "@/lib/freeWeek";
 
 export const dynamic = "force-dynamic";
 
@@ -178,6 +178,8 @@ function ClassCard({
   freeWeek?: FreeWeek;
 }) {
   const freeDay = freeWeek ? inFreeWeek(freeWeek, s.startsAt) : false;
+  // Free guests this week (no guest pass needed).
+  const freeGuests = freeWeek ? freeGuestDay(freeWeek, s.startsAt) : false;
   // Capacity/sold-out only applies to cycle classes; members never see counts.
   const confirmed =
     s.bookings.filter((b) => b.status !== "WAITLISTED").length +
@@ -263,8 +265,8 @@ function ClassCard({
           bookedAtIso={mine?.createdAt.toISOString() ?? null}
         />
       </div>
-      {guestPasses > 0 && !closed && !started && !isFull && (
-        <GuestBookButton sessionId={s.id} />
+      {(guestPasses > 0 || freeGuests) && !closed && !started && !isFull && (
+        <GuestBookButton sessionId={s.id} free={freeGuests} />
       )}
     </div>
   );
@@ -375,7 +377,12 @@ export default async function SchedulePage({
           </p>
           <p className="mt-0.5 text-sm text-white/85">
             Book any class those days — no membership or credits needed, and nothing is used from
-            your plan. Bring a friend! 🤍
+            your plan.{" "}
+            {freeWeek.freeGuests ? (
+              <b>Bring a guest free too — tap “Bring a guest” on any class! 🤍</b>
+            ) : (
+              "Bring a friend! 🤍"
+            )}
           </p>
         </div>
       )}

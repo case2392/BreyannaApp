@@ -284,7 +284,7 @@ export default async function RosterPage({
                     <div className="font-medium">
                       {g.firstName} {g.lastName}{" "}
                       <span className="badge ml-1 bg-clay-200 text-clay-500">
-                        {gift ? "Gift" : "Guest"}
+                        {gift ? "Gift" : g.source === "FREE" ? "Free guest 🎉" : "Guest"}
                       </span>
                     </div>
                     <div className="text-xs text-ink-500">

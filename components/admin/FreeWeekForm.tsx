@@ -28,6 +28,16 @@ export function FreeWeekForm({ value }: { value: FreeWeek }) {
           </span>
         </span>
       </label>
+      <label className="flex items-start gap-2">
+        <input type="checkbox" name="freeGuests" defaultChecked={value.freeGuests} className="mt-1" />
+        <span>
+          <span className="font-semibold text-ink-900">Members can bring a guest free</span>
+          <span className="block text-xs text-ink-600">
+            One free guest per member per class on these days — no guest pass needed or used. Guests
+            need a name and phone number.
+          </span>
+        </span>
+      </label>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="text-xs text-ink-600">
           Name

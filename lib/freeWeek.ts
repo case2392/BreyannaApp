@@ -7,7 +7,14 @@
 
 import { prisma } from "./db";
 
-export type FreeWeek = { enabled: boolean; from: string; to: string; title: string };
+export type FreeWeek = {
+  enabled: boolean;
+  from: string;
+  to: string;
+  title: string;
+  // Members can bring a guest free on those days (no guest pass used).
+  freeGuests: boolean;
+};
 
 const KEY = "freeClassWeek";
 // The Grand Opening: Mon Dec 14 – Mon Dec 21, 2026.
@@ -16,6 +23,7 @@ export const DEFAULT_FREE_WEEK: FreeWeek = {
   from: "2026-12-14",
   to: "2026-12-21",
   title: "Grand Opening Week",
+  freeGuests: true,
 };
 
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -28,6 +36,7 @@ export function normalizeFreeWeek(raw: any): FreeWeek {
     from: from <= to ? from : to,
     to: from <= to ? to : from,
     title: String(raw?.title ?? "").trim().slice(0, 60) || DEFAULT_FREE_WEEK.title,
+    freeGuests: raw?.freeGuests === undefined ? DEFAULT_FREE_WEEK.freeGuests : Boolean(raw.freeGuests),
   };
 }
 
@@ -113,4 +122,9 @@ export async function ensureFreeWeekRefunds() {
   } catch {
     // Never block a page over this.
   }
+}
+
+// Can members bring a guest free to a class at this time?
+export function freeGuestDay(w: FreeWeek, startsAt: Date) {
+  return w.freeGuests && inFreeWeek(w, startsAt);
 }
