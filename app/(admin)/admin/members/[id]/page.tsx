@@ -1,4 +1,6 @@
 import { MemberEmails } from "@/components/admin/MemberEmails";
+import { RosterWaiver } from "@/components/admin/RosterWaiver";
+import { memberWaiver, waiverLink } from "@/lib/liabilityWaiver";
 import { commPrefLabel } from "@/lib/commPrefs";
 import { StaffCommPref } from "@/components/admin/StaffCommPref";
 import { SpecialOffers } from "@/components/admin/SpecialOffers";
@@ -74,7 +76,7 @@ export default async function MemberDetailPage({
   if (!member || member.role !== "MEMBER") notFound();
 
   // Special prices for this member, and every plan (incl. not-for-sale ones).
-  const [offers, allPlans, otherEmails, waiver, sauna, saunaSettings] = await Promise.all([
+  const [offers, allPlans, otherEmails, waiver, liability, sauna, saunaSettings] = await Promise.all([
     prisma.memberOffer.findMany({
       where: { userId: member.id },
       include: { plan: true },
@@ -87,6 +89,7 @@ export default async function MemberDetailPage({
       orderBy: { createdAt: "asc" },
     }),
     prisma.saunaWaiver.findFirst({ where: { userId: member.id }, orderBy: { signedAt: "desc" } }),
+    memberWaiver(member.id),
     saunaUsage(member.id),
     getSaunaSettings(),
   ]);
@@ -332,6 +335,39 @@ export default async function MemberDetailPage({
               userId={member.id}
               available={guestPassesAvailable}
             />
+          </div>
+
+          <h2 className="mb-3 mt-6 font-semibold">General Release of Liability</h2>
+          <div className="card p-4 text-sm">
+            {liability ? (
+              <>
+                <p>
+                  <span className="badge mr-2 bg-green-100 text-green-700">✓ Signed</span>
+                  {liability.signedVia === "PAPER"
+                    ? `Paper form, recorded ${shortDate(liability.signedAt)}`
+                    : `${liability.signedAt.toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" })} · as ${liability.signedName}${liability.signedVia === "STUDIO" ? " (studio device)" : ""}`}
+                </p>
+                {liability.signedVia !== "PAPER" && (
+                  <>
+                    <p className="mt-1 text-xs text-ink-600">
+                      Emergency contact: <b>{liability.emergencyContact}</b>
+                      {liability.isMinor ? ` · Under 19 — guardian: ${liability.guardianName}` : ""} · Photos OK:{" "}
+                      {liability.photoConsent ? "yes" : "no"}
+                    </p>
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-xs font-medium text-brand-600">View what they signed</summary>
+                      <div className="mt-2 max-h-80 overflow-y-auto whitespace-pre-line rounded-lg bg-ink-50 p-3 text-xs leading-relaxed text-ink-700">
+                        {liability.text}
+                      </div>
+                    </details>
+                  </>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <RosterWaiver kind="u" id={member.id} signed={null} signLink={waiverLink("u", member.id)} />
+              </div>
+            )}
           </div>
 
           <h2 className="mb-3 mt-6 font-semibold">Sauna waiver</h2>

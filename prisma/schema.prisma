@@ -60,6 +60,7 @@ model User {
   // Signed sauna liability waivers (latest first is the one on file).
   saunaWaivers  SaunaWaiver[]
   introOffers   IntroOffer[]
+  liabilityWaivers LiabilityWaiver[]
   // Classes this user teaches (when they are an instructor)
   instructor  Instructor?
 }
@@ -732,4 +733,32 @@ model IntroOffer {
 
   @@index([userId])
   @@index([status, endsAt])
+}
+
+// The studio's General Release of Liability, signed online (or recorded as
+// signed on paper). For members (userId) or guests (guestBookingId + their
+// name/email/phone). `text` is the exact wording they agreed to.
+model LiabilityWaiver {
+  id               String   @id @default(cuid())
+  userId           String?
+  user             User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestBookingId   String?
+  name             String
+  email            String?
+  phone            String?
+  signedName       String
+  // Under 19 (Nebraska's age of majority): a parent/guardian signs too.
+  isMinor          Boolean  @default(false)
+  guardianName     String?
+  emergencyContact String
+  // Optional: OK to appear in studio photos/videos.
+  photoConsent     Boolean  @default(false)
+  text             String
+  version          String
+  // "ONLINE" | "STUDIO" (signed on the studio's device) | "PAPER" (recorded by staff)
+  signedVia        String   @default("ONLINE")
+  signedAt         DateTime @default(now())
+
+  @@index([userId])
+  @@index([guestBookingId])
 }

@@ -13,6 +13,8 @@ import { EditSessionForm } from "@/components/admin/EditSessionForm";
 import { SessionNotes } from "@/components/admin/SessionNotes";
 import { CopyInviteLink } from "@/components/admin/CopyInviteLink";
 import { RosterChecks } from "@/components/admin/RosterChecks";
+import { RosterWaiver, SendWaiversButton } from "@/components/admin/RosterWaiver";
+import { waiverLink, waiverStatus } from "@/lib/liabilityWaiver";
 import { introLastDay } from "@/lib/intro";
 
 export const dynamic = "force-dynamic";
@@ -115,6 +117,16 @@ export default async function RosterPage({
   });
   const introBy = new Map(intros.map((i) => [i.userId, i]));
 
+  // Waiver (General Release of Liability) for everyone on the roster.
+  const waivers = await waiverStatus(
+    confirmed.map((b) => ({ id: b.userId, email: b.user.email, phone: b.user.phone })),
+    activeGuests.map((g) => ({ id: g.id, email: g.email, phone: g.phone }))
+  );
+  const waiverLabel = (w?: { signedAt: Date; signedVia: string }) =>
+    w ? (w.signedVia === "PAPER" ? "paper" : w.signedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Chicago" })) : "";
+  const unsignedCount =
+    confirmed.filter((b) => !waivers.members.has(b.userId)).length + activeGuests.filter((g) => !waivers.guests.has(g.id)).length;
+
   // Naive wall-clock date/time strings for the edit form (match how times are
   // stored — see lib/time.ts).
   const iso = session.startsAt.toISOString();
@@ -192,7 +204,7 @@ export default async function RosterPage({
       )}
 
       <div className="card p-5">
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">
             Roster (
             {capacityLimited(session.classType.name)
@@ -200,6 +212,7 @@ export default async function RosterPage({
               : `${confirmed.length + activeGuests.length} booked`}
             )
           </h2>
+          {people.length > 0 && !session.cancelled && <SendWaiversButton sessionId={session.id} count={unsignedCount} />}
           {people.length > 0 && (
             <span className="text-xs text-ink-500">
               ✨ {firstTimers} first-timer{firstTimers === 1 ? "" : "s"} ·{" "}
@@ -246,6 +259,14 @@ export default async function RosterPage({
                       {b.staffNote ? `: ${b.staffNote}` : ""}
                     </div>
                   )}
+                  <div className="mt-1.5">
+                    <RosterWaiver
+                      kind="u"
+                      id={b.userId}
+                      signed={waivers.members.has(b.userId) ? { label: waiverLabel(waivers.members.get(b.userId)) } : null}
+                      signLink={waiverLink("u", b.userId)}
+                    />
+                  </div>
                   <RosterChecks
                     kind="member"
                     id={b.id}
@@ -292,6 +313,14 @@ export default async function RosterPage({
                       {(g.phone || g.email) && " · "}
                       {gift ? "gifted by" : "guest of"} {g.host.firstName}{" "}
                       {g.host.lastName}
+                    </div>
+                    <div className="mt-1.5">
+                      <RosterWaiver
+                        kind="g"
+                        id={g.id}
+                        signed={waivers.guests.has(g.id) ? { label: waiverLabel(waivers.guests.get(g.id)) } : null}
+                        signLink={waiverLink("g", g.id)}
+                      />
                     </div>
                     <RosterChecks
                       kind="guest"

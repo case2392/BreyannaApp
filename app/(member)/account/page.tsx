@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { memberWaiver } from "@/lib/liabilityWaiver";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { shortDate, planPerks } from "@/lib/format";
@@ -22,6 +23,7 @@ export default async function AccountPage() {
   const user = (await getCurrentUser())!;
   const now = new Date();
 
+  const liability = await memberWaiver(user.id);
   const waiver = await prisma.saunaWaiver.findFirst({
     where: { userId: user.id },
     orderBy: { signedAt: "desc" },
@@ -234,6 +236,28 @@ export default async function AccountPage() {
             You&apos;ll sign it before your first sauna session.{" "}
             <Link href="/sauna" className="font-medium text-brand-600">
               Go to the sauna →
+            </Link>
+          </p>
+        )}
+      </div>
+
+      <div className="card mt-6 p-6">
+        <h2 className="mb-2 font-semibold">Class waiver</h2>
+        {liability ? (
+          <p className="text-sm text-ink-700">
+            <span className="badge mr-2 bg-green-100 text-green-700">✓ Signed</span>
+            {liability.signedVia === "PAPER" ? "On paper at the studio" : liability.signedAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+            {liability.signedVia !== "PAPER" ? ` · emergency contact: ${liability.emergencyContact}` : ""}{" "}
+            <Link href="/sign-waiver" className="ml-1 font-medium text-brand-600">
+              Update
+            </Link>
+          </p>
+        ) : (
+          <p className="text-sm text-ink-700">
+            <span className="badge mr-2 bg-amber-100 text-amber-800">Not signed yet</span>
+            Please sign before your next class — it only takes a minute.{" "}
+            <Link href="/sign-waiver" className="font-semibold text-brand-600">
+              Sign now →
             </Link>
           </p>
         )}

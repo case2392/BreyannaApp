@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { waiverStatus } from "@/lib/liabilityWaiver";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import {
@@ -311,7 +312,11 @@ export default async function SchedulePage({
   const user = (await getCurrentUser())!;
   await ensureFreeWeekRefunds();
   await applySaunaIncludedDefaults();
-  const [extras, freeWeek] = await Promise.all([memberExtrasFor(user.id), getFreeWeek()]);
+  const [extras, freeWeek, signedWaiver] = await Promise.all([
+    memberExtrasFor(user.id),
+    getFreeWeek(),
+    waiverStatus([{ id: user.id, email: user.email, phone: user.phone }], []).then((w) => w.members.has(user.id)),
+  ]);
   const now = studioNow();
 
   const view = searchParams.view === "list" ? "list" : "week";
@@ -387,6 +392,17 @@ export default async function SchedulePage({
         </div>
       )}
       <MemberExtrasPanel extras={extras} category="CLASS" compact />
+      {!signedWaiver && (
+        <Link
+          href="/sign-waiver"
+          className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-ink-800 transition hover:border-amber-400"
+        >
+          <span>
+            📝 <b>Before your next class</b>, please sign our quick waiver (General Release of Liability).
+          </span>
+          <span className="font-semibold text-brand-700">Sign now →</span>
+        </Link>
+      )}
 
       {pastDueCount > 0 && (
         <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
