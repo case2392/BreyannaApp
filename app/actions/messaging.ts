@@ -1,5 +1,6 @@
 "use server";
 
+import { canText, wantsEmail } from "@/lib/commPrefs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isStaff } from "@/lib/auth";
@@ -79,16 +80,17 @@ export async function sendCampaign(_prev: unknown, formData: FormData) {
   if (recipients.length === 0)
     return { error: "Please choose at least one person to message." };
 
-  const reachable = recipients.filter((r) =>
-    channel === "EMAIL" ? Boolean(r.email) : Boolean(r.phone)
-  );
+  // Respect how each person likes to hear from us: texts only to people who
+  // agreed to texts (and didn't reply STOP); emails to everyone except those
+  // who chose texts only.
+  const reachable = recipients.filter((r) => (channel === "EMAIL" ? wantsEmail(r) : canText(r)));
 
   if (reachable.length === 0) {
     return {
       error:
         channel === "EMAIL"
           ? "No members in this audience have an email address."
-          : "No members in this audience have a phone number.",
+          : "No one in this group has chosen to receive texts yet (they choose email, text or both when they sign up or open the app).",
     };
   }
 

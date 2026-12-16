@@ -1,5 +1,6 @@
 import { prisma } from "./db";
-import { sendEmail, sendSms, renderTemplate } from "./messaging";
+import { sendEmail, sendSms, renderTemplate, smsConfigured } from "./messaging";
+import { canText, wantsEmail } from "./commPrefs";
 import type { User } from "@prisma/client";
 
 export type AutomationKey =
@@ -147,13 +148,30 @@ export async function fireAutomation(
     }
 
     const allVars = { firstName: user.firstName, ...vars };
+    // How they like to hear from us (looked up fresh).
+    const prefs = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { email: true, phone: true, commPref: true, smsConsentAt: true, smsOptOutAt: true },
+    });
+    const textOk = Boolean(prefs && canText(prefs) && smsConfigured());
 
     for (const auto of matches) {
       const body = renderTemplate(auto.template, allVars);
       const subject = renderTemplate(auto.subject ?? "Dwell Studio", allVars);
 
-      const wantEmail = auto.channel === "EMAIL" || auto.channel === "BOTH";
-      const wantSms = auto.channel === "SMS" || auto.channel === "BOTH";
+      // Their own choice (email / text / both) wins. If they haven't chosen
+      // yet, the automation's channel applies — but texts only go to people
+      // who agreed to texts. If a text can't be sent, they get an email, so
+      // nobody silently gets nothing.
+      let wantEmail: boolean;
+      let wantSms: boolean;
+      if (prefs?.commPref) {
+        wantSms = textOk;
+        wantEmail = prefs.commPref === "EMAIL" || prefs.commPref === "BOTH" || !textOk ? Boolean(prefs.email) : wantsEmail(prefs);
+      } else {
+        wantSms = (auto.channel === "SMS" || auto.channel === "BOTH") && textOk;
+        wantEmail = auto.channel === "EMAIL" || auto.channel === "BOTH" || !wantSms;
+      }
 
       if (wantEmail && user.email) {
         const r = await sendEmail(user.email, subject, body);

@@ -58,6 +58,16 @@ export default function TermsPage() {
         booking when needed (for example, to manage capacity or safety).
       </p>
 
+      <LegalH2>Text messages</LegalH2>
+      <p>
+        If you choose to receive text messages, Dwell Studio will text you about
+        your classes, bookings and studio updates at the number you provide.
+        Message frequency varies. Message and data rates may apply. Reply STOP to
+        cancel at any time, or HELP for help. Carriers are not liable for delayed
+        or undelivered messages. Consent to receive texts is not a condition of
+        any purchase. See our Privacy Policy for how we handle your information.
+      </p>
+
       <LegalH2>Health &amp; assumption of risk</LegalH2>
       <p>
         Our classes involve physical activity. You should consult a physician

@@ -19,12 +19,15 @@ const RESEND_REPLY_TO = process.env.RESEND_REPLY_TO;
 const TWILIO_SID = process.env.TWILIO_ACCOUNT_SID;
 const TWILIO_TOKEN = process.env.TWILIO_AUTH_TOKEN;
 const TWILIO_FROM = process.env.TWILIO_FROM_NUMBER;
+// A Twilio Messaging Service (what carrier A2P 10DLC registration attaches
+// to). When set, texts are sent through it instead of a single number.
+const TWILIO_MSID = process.env.TWILIO_MESSAGING_SERVICE_SID;
 
 export function emailConfigured(): boolean {
   return Boolean(RESEND_API_KEY);
 }
 export function smsConfigured(): boolean {
-  return Boolean(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
+  return Boolean(TWILIO_SID && TWILIO_TOKEN && (TWILIO_FROM || TWILIO_MSID));
 }
 
 // "Resend 403: You can only send testing emails to your own email address".
@@ -113,11 +116,12 @@ export async function sendSms(to: string, body: string): Promise<SendResult> {
   const number = toE164(to);
   if (!number)
     return { ok: false, simulated: false, error: `Not a valid phone number: ${to}` };
-  const from = toE164(TWILIO_FROM!) ?? TWILIO_FROM!;
 
   try {
     const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString("base64");
-    const form = new URLSearchParams({ To: number, From: from, Body: body });
+    const form = new URLSearchParams({ To: number, Body: body });
+    if (TWILIO_MSID) form.set("MessagingServiceSid", TWILIO_MSID);
+    else form.set("From", toE164(TWILIO_FROM!) ?? TWILIO_FROM!);
     const res = await fetch(
       `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`,
       {

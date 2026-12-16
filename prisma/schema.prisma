@@ -24,6 +24,16 @@ model User {
   firstName    String
   lastName     String
   phone        String?
+  // How they'd like to hear from us: "EMAIL" | "TEXT" | "BOTH" (null = not
+  // asked yet — they're prompted next time they open the app).
+  commPref       String?
+  commPrefAt     DateTime?
+  // Where it was set: "SIGNUP" | "PROMPT" | "ACCOUNT" | "STAFF".
+  commPrefSource String?
+  // Agreed to receive texts (consent wording shown when they chose texts), and
+  // replied STOP (no more texts until they reply START).
+  smsConsentAt   DateTime?
+  smsOptOutAt    DateTime?
   role         String   @default("MEMBER")
   // Optional emergency / health notes the studio keeps on a member (CRM)
   notes        String?

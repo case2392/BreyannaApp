@@ -1,5 +1,6 @@
 "use server";
 
+import { isCommPref } from "@/lib/commPrefs";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { randomBytes, createHash } from "crypto";
@@ -51,6 +52,10 @@ export async function register(_prev: unknown, formData: FormData) {
   if (password.length < 6) {
     return { error: "Password must be at least 6 characters." };
   }
+  const commPref = String(formData.get("commPref") || "");
+  if (!isCommPref(commPref)) {
+    return { error: "Please choose how you'd like to hear from us — email, text or both." };
+  }
 
   // Already have an account (same email or same phone number)? Point them to
   // it instead of creating a duplicate.
@@ -80,6 +85,10 @@ export async function register(_prev: unknown, formData: FormData) {
       role: "MEMBER",
       lastLoginAt: new Date(),
       lastSeenAt: new Date(),
+      commPref,
+      commPrefAt: new Date(),
+      commPrefSource: "SIGNUP",
+      smsConsentAt: commPref === "EMAIL" ? null : new Date(),
     },
   });
 

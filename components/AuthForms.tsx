@@ -1,5 +1,6 @@
 "use client";
 
+import { CommPrefChoice } from "@/components/CommPrefChoice";
 import { useFormState, useFormStatus } from "react-dom";
 import Link from "next/link";
 import {
@@ -213,6 +214,7 @@ export function RegisterForm({ next }: { next?: string }) {
         </label>
         <input id="phone" name="phone" type="tel" className="input" required />
       </div>
+      <CommPrefChoice />
       <div>
         <label className="label" htmlFor="password">
           Password

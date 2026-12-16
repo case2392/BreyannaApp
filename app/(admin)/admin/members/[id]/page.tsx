@@ -1,4 +1,6 @@
 import { MemberEmails } from "@/components/admin/MemberEmails";
+import { commPrefLabel } from "@/lib/commPrefs";
+import { StaffCommPref } from "@/components/admin/StaffCommPref";
 import { SpecialOffers } from "@/components/admin/SpecialOffers";
 import { MergeAccounts } from "@/components/admin/MergeAccounts";
 import { toE164, formatPhone } from "@/lib/phone";
@@ -374,6 +376,36 @@ export default async function MemberDetailPage({
 
           <h2 className="mb-3 mt-6 font-semibold">Studio notes</h2>
           <MemberNotes userId={member.id} initial={member.notes ?? ""} />
+
+          <h2 className="mb-3 mt-6 font-semibold">How they like to hear from us</h2>
+          <div className="card p-4 text-sm">
+            <p>
+              <span
+                className={`badge mr-2 ${member.commPref ? "bg-brand-50 text-brand-800" : "bg-amber-100 text-amber-800"}`}
+              >
+                {commPrefLabel(member.commPref)}
+              </span>
+              {member.commPrefAt
+                ? `Chosen ${shortDate(member.commPrefAt)} · ${
+                    { SIGNUP: "at sign-up", PROMPT: "when asked in the app", ACCOUNT: "on their Account page", STAFF: "set by staff" }[
+                      member.commPrefSource ?? ""
+                    ] ?? ""
+                  }`
+                : "They'll be asked the next time they open the app."}
+            </p>
+            {member.smsConsentAt && (member.commPref === "TEXT" || member.commPref === "BOTH") && (
+              <p className="mt-1 text-xs text-ink-500">Agreed to texts {shortDate(member.smsConsentAt)}.</p>
+            )}
+            {member.smsOptOutAt && (
+              <p className="mt-1 text-xs font-medium text-red-700">
+                Replied STOP to texts on {shortDate(member.smsOptOutAt)} — they won&apos;t get texts until they reply START or choose texts again.
+              </p>
+            )}
+            <div className="mt-3">
+              <StaffCommPref userId={member.id} current={member.commPref} />
+              <p className="mt-1 text-xs text-ink-500">Only change this when they&apos;ve asked you to.</p>
+            </div>
+          </div>
 
           <h2 className="mb-3 mt-6 font-semibold">Email addresses</h2>
           <MemberEmails userId={member.id} main={member.email} others={otherEmails} />

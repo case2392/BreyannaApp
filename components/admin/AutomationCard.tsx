@@ -61,12 +61,16 @@ export function AutomationCard(p: Props) {
 
       <div className="mt-4 grid gap-3">
         <div>
-          <label className="label">Send via</label>
+          <label className="label">Send via (for members who haven&apos;t chosen yet)</label>
           <select name="channel" defaultValue={p.channel} className="input">
             <option value="EMAIL">Email</option>
             <option value="SMS">Text (SMS)</option>
             <option value="BOTH">Email &amp; Text</option>
           </select>
+          <p className="mt-1 text-xs text-ink-500">
+            Members who chose email, text or both always get it their way. Texts only go to people who
+            agreed to texts; anyone we can&apos;t text gets an email instead.
+          </p>
         </div>
         <div>
           <label className="label">Email subject</label>

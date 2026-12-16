@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { shortDate, planPerks } from "@/lib/format";
 import { availableGuestPasses } from "@/lib/booking";
 import { EditProfileForm, ChangePasswordForm } from "@/components/account/AccountForms";
+import { CommPrefForm } from "@/components/CommPrefForm";
 import { getSaunaSettings, saunaUsage } from "@/lib/sauna";
 import { SaunaUsagePanel } from "@/components/SaunaUsage";
 import { memberExtrasFor } from "@/lib/offers";
@@ -236,6 +237,19 @@ export default async function AccountPage() {
             </Link>
           </p>
         )}
+      </div>
+
+      <div id="communication" className="card mt-6 scroll-mt-20 p-6">
+        <h2 className="mb-1 font-semibold">How we contact you</h2>
+        <p className="mb-4 text-sm text-ink-500">
+          Booking confirmations, reminders and studio news.
+          {user.smsOptOutAt ? " You replied STOP to our texts — choose Text or Both again to turn texts back on." : ""}
+        </p>
+        <CommPrefForm
+          current={(user.commPref as "EMAIL" | "TEXT" | "BOTH" | null) ?? null}
+          phone={user.phone}
+          source="ACCOUNT"
+        />
       </div>
 
       <div className="mt-6 grid gap-6 md:grid-cols-2">

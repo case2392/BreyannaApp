@@ -70,10 +70,25 @@ export default function PrivacyPage() {
 
       <LegalH2>Text messages and email</LegalH2>
       <p>
-        If you provide a phone number, you may receive account-related texts.
-        Marketing texts, if any, are only sent with your consent; reply
-        <b> STOP</b> to opt out at any time. Every marketing email includes an
-        unsubscribe option. Message and data rates may apply.
+        When you create an account (or anytime in your account), you choose how
+        you&apos;d like to hear from us: email, text messages, or both. We only
+        send text messages to people who chose texts and agreed to receive them.
+      </p>
+      <p>
+        Texts are about your classes and bookings (confirmations, reminders,
+        waitlist updates) and occasional studio news. Message frequency varies.
+        Message and data rates may apply. Reply <b>STOP</b> to stop texts at any
+        time, or <b>HELP</b> for help. You can also change your preference in
+        your account. Every marketing email includes an unsubscribe option.
+      </p>
+      <p>
+        <b>
+          We do not sell, rent or share your mobile phone number or text-message
+          consent with third parties or affiliates for their marketing
+          purposes.
+        </b>{" "}
+        Text-message opt-in data is used only to send you Dwell Studio messages
+        through our text provider (Twilio).
       </p>
 
       <LegalH2>Cookies</LegalH2>

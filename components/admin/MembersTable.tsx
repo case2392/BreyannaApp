@@ -12,6 +12,8 @@ export type MemberRow = {
   email: string;
   otherEmails?: string[];
   phone: string | null;
+  // How they'd like to hear from us (label), e.g. "💬 Text".
+  commPref: string;
   plans: string[]; // active plan names
   pastDue: boolean;
   renews: string | null;
@@ -146,6 +148,7 @@ export function MembersTable({ members }: { members: MemberRow[] }) {
             lastName: m.lastName,
             email: m.email,
             phone: m.phone,
+            commPref: m.commPref,
           }))}
           fileLabel={plan !== "ALL" && !["ANY", "NONE", "PAST_DUE"].includes(plan)
             ? plan.toLowerCase().replace(/[^a-z0-9]+/g, "-")
@@ -186,6 +189,9 @@ export function MembersTable({ members }: { members: MemberRow[] }) {
                     <div className="text-xs text-ink-400">also {m.otherEmails!.join(", ")}</div>
                   )}
                   {m.phone && <div className="text-xs text-ink-500">{formatPhone(m.phone)}</div>}
+                  <div className={`text-[11px] ${m.commPref === "Not chosen yet" ? "text-ink-400" : "font-medium text-brand-700"}`}>
+                    Prefers: {m.commPref}
+                  </div>
                   {/* Plans on small screens (the column is hidden). */}
                   {m.plans.length > 0 && (
                     <div className="mt-1 text-xs font-medium text-green-700 sm:hidden">

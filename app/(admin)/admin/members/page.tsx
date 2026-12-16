@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { commPrefLabel } from "@/lib/commPrefs";
 import { shortDate, timeAgo } from "@/lib/format";
 import { AddMemberForm } from "@/components/admin/MemberTools";
 import { MembersTable, type MemberRow } from "@/components/admin/MembersTable";
@@ -36,6 +37,7 @@ export default async function MembersPage() {
       email: m.email,
       otherEmails: m.otherEmails.map((e) => e.email),
       phone: m.phone,
+      commPref: m.smsOptOutAt && m.commPref === "TEXT" ? "💬 Text (replied STOP)" : commPrefLabel(m.commPref),
       plans: Array.from(new Set(active.map((mm) => mm.plan.name))),
       pastDue: m.memberships.some((mm) => mm.status === "PAST_DUE"),
       renews: renewing ? shortDate(renewing.expiresAt) : null,

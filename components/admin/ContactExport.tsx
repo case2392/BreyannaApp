@@ -8,6 +8,7 @@ export type Contact = {
   lastName: string;
   email: string | null;
   phone: string | null;
+  commPref?: string;
 };
 
 // Copy everyone's emails or phone numbers in one click, or download them as a
@@ -80,6 +81,7 @@ export function ContactExport({
       "Last name",
       ...(kind !== "phones" ? ["Email"] : []),
       ...(kind !== "emails" ? ["Phone"] : []),
+      "Prefers",
     ];
     const lines = [
       header,
@@ -88,6 +90,7 @@ export function ContactExport({
         c.lastName,
         ...(kind !== "phones" ? [c.email?.trim() ?? ""] : []),
         ...(kind !== "emails" ? [formatPhone(c.phone)] : []),
+        (c.commPref ?? "").replace(/[^\w ()]/g, "").trim(),
       ]),
     ].map((r) => r.map(csvCell).join(","));
     // The BOM makes Excel read names with accents correctly.

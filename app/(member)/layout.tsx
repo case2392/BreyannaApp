@@ -14,6 +14,7 @@ import {
   SteamIcon,
 } from "@/components/Icons";
 import { getSaunaSettings } from "@/lib/sauna";
+import { CommPrefPrompt } from "@/components/CommPrefForm";
 
 export default async function MemberLayout({
   children,
@@ -39,6 +40,10 @@ export default async function MemberLayout({
 
   return (
     <div className="min-h-screen bg-ink-50">
+      {/* Existing members who haven't chosen how to hear from us yet. */}
+      {user.role === "MEMBER" && !user.commPref && (
+        <CommPrefPrompt phone={user.phone} firstName={user.firstName} />
+      )}
       {/* Top bar */}
       <header className="sticky top-0 z-20 border-b border-ink-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
