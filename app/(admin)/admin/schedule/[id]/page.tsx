@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { commPrefLabel } from "@/lib/commPrefs";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { dayLabel, timeLabel, capacityLimited } from "@/lib/format";
@@ -18,6 +19,25 @@ import { waiverLink, waiverStatus } from "@/lib/liabilityWaiver";
 import { introLastDay } from "@/lib/intro";
 
 export const dynamic = "force-dynamic";
+
+// How a member likes to hear from us, under their name on the roster.
+function PrefersLine({
+  user,
+}: {
+  user: { commPref: string | null; smsOptOutAt: Date | null };
+}) {
+  const stopped = Boolean(user.smsOptOutAt) && (user.commPref === "TEXT" || user.commPref === "BOTH");
+  return (
+    <span
+      className={`block text-[11px] ${
+        user.commPref ? "font-medium text-brand-700" : "text-ink-400"
+      }`}
+    >
+      Prefers: {commPrefLabel(user.commPref)}
+      {stopped ? " · replied STOP to texts" : ""}
+    </span>
+  );
+}
 
 export default async function RosterPage({
   params,
@@ -253,6 +273,7 @@ export default async function RosterPage({
                       </>
                     )}
                   </div>
+                  <PrefersLine user={b.user} />
                   {b.staffMode && (
                     <div className="text-xs font-medium text-brand-700">
                       {b.staffMode === "GIFT" ? "🎁 Gift" : "Exception — used their membership"}
@@ -350,6 +371,7 @@ export default async function RosterPage({
                 <span>
                   {i + 1}. {b.user.firstName} {b.user.lastName}{" "}
                   <span className="text-ink-500">— {b.user.email}</span>
+                  <PrefersLine user={b.user} />
                 </span>
                 <RemoveBookingButton
                   bookingId={b.id}
