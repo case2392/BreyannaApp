@@ -142,8 +142,15 @@ export default async function RosterPage({
     confirmed.map((b) => ({ id: b.userId, email: b.user.email, phone: b.user.phone })),
     activeGuests.map((g) => ({ id: g.id, email: g.email, phone: g.phone }))
   );
+  // Photo/video permission from the waiver: true / false, or null when it
+  // was a paper form (not recorded online — ask them).
+  const photoOk = (w?: { signedVia: string; photoConsent: boolean }) =>
+    !w || w.signedVia === "PAPER" ? null : w.photoConsent;
   const waiverLabel = (w?: { signedAt: Date; signedVia: string }) =>
     w ? (w.signedVia === "PAPER" ? "paper" : w.signedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Chicago" })) : "";
+  const photoCount =
+    confirmed.filter((b) => photoOk(waivers.members.get(b.userId)) === true).length +
+    activeGuests.filter((g) => photoOk(waivers.guests.get(g.id)) === true).length;
   const unsignedCount =
     confirmed.filter((b) => !waivers.members.has(b.userId)).length + activeGuests.filter((g) => !waivers.guests.has(g.id)).length;
 
@@ -237,6 +244,8 @@ export default async function RosterPage({
             <span className="text-xs text-ink-500">
               ✨ {firstTimers} first-timer{firstTimers === 1 ? "" : "s"} ·{" "}
               {[...confirmed, ...activeGuests].filter((x) => x.reachedOutAt).length} reached out
+              {" · 📸 "}
+              {photoCount} OK for photos
             </span>
           )}
         </div>
@@ -284,7 +293,7 @@ export default async function RosterPage({
                     <RosterWaiver
                       kind="u"
                       id={b.userId}
-                      signed={waivers.members.has(b.userId) ? { label: waiverLabel(waivers.members.get(b.userId)) } : null}
+                      signed={waivers.members.has(b.userId) ? { label: waiverLabel(waivers.members.get(b.userId)), photo: photoOk(waivers.members.get(b.userId)) } : null}
                       signLink={waiverLink("u", b.userId)}
                     />
                   </div>
@@ -339,7 +348,7 @@ export default async function RosterPage({
                       <RosterWaiver
                         kind="g"
                         id={g.id}
-                        signed={waivers.guests.has(g.id) ? { label: waiverLabel(waivers.guests.get(g.id)) } : null}
+                        signed={waivers.guests.has(g.id) ? { label: waiverLabel(waivers.guests.get(g.id)), photo: photoOk(waivers.guests.get(g.id)) } : null}
                         signLink={waiverLink("g", g.id)}
                       />
                     </div>

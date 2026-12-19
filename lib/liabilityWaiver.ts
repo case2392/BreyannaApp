@@ -83,10 +83,10 @@ export async function waiverStatus(
         { phone: { not: null }, userId: null },
       ],
     },
-    select: { userId: true, guestBookingId: true, email: true, phone: true, signedAt: true, signedVia: true },
+    select: { userId: true, guestBookingId: true, email: true, phone: true, signedAt: true, signedVia: true, photoConsent: true },
     orderBy: { signedAt: "desc" },
   });
-  const members = new Map<string, { signedAt: Date; signedVia: string }>();
+  const members = new Map<string, { signedAt: Date; signedVia: string; photoConsent: boolean }>();
   for (const r of rows) if (r.userId && !members.has(r.userId)) members.set(r.userId, r);
   // A member who signed earlier as someone's guest (same email or phone).
   for (const p of people) {
@@ -99,7 +99,7 @@ export async function waiverStatus(
     );
     if (hit) members.set(p.id, hit);
   }
-  const guestMap = new Map<string, { signedAt: Date; signedVia: string }>();
+  const guestMap = new Map<string, { signedAt: Date; signedVia: string; photoConsent: boolean }>();
   for (const g of guests) {
     const hit = rows.find(
       (r) =>

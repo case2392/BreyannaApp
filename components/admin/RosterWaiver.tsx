@@ -14,7 +14,8 @@ export function RosterWaiver({
 }: {
   kind: "u" | "g";
   id: string;
-  signed: { label: string } | null;
+  // photo: OK to appear in photos/videos (from the waiver); null = paper form.
+  signed: { label: string; photo?: boolean | null } | null;
   signLink: string;
 }) {
   const [pending, start] = useTransition();
@@ -22,8 +23,23 @@ export function RosterWaiver({
   const router = useRouter();
   if (signed)
     return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-green-300 bg-green-50 px-2 py-1 text-xs font-medium text-green-800">
-        ✓ Waiver · {signed.label}
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-green-300 bg-green-50 px-2 py-1 text-xs font-medium text-green-800">
+          ✓ Waiver · {signed.label}
+        </span>
+        {signed.photo === true ? (
+          <span className="whitespace-nowrap rounded-lg border border-brand-300 bg-brand-50 px-2 py-1 text-xs font-medium text-brand-800">
+            📸 OK for social media
+          </span>
+        ) : signed.photo === false ? (
+          <span className="whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-medium text-red-700">
+            🚫 No photos / social media
+          </span>
+        ) : (
+          <span className="whitespace-nowrap rounded-lg border border-ink-200 bg-white px-2 py-1 text-xs text-ink-500">
+            📸 Ask before posting (paper form)
+          </span>
+        )}
       </span>
     );
   return (
